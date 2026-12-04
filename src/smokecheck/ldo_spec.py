@@ -342,11 +342,15 @@ def calc_line_reg(rows: List[DcRow], spec: Dict[str, Any]) -> Tuple[Optional[flo
 
 def calc_load_reg(rows: List[DcRow], spec: Dict[str, Any]) -> Tuple[Optional[float], Optional[float], str]:
     vnom = spec['vout_nom_v']
+    thr = REG_FRACTION * vnom
     vin_nom = spec.get('vin_nom_v')
     if vin_nom is not None:
         tol = 1e-6 * max(1.0, vin_nom)
         grp = [r for r in rows if abs(r.vin - vin_nom) <= tol]
         label = f'Vin={vin_nom:g}V'
+        if min((r.vout for r in grp), default=0.0) < thr - EPS:
+            return None, None, (f'NO_REGULATION: no row at {label} reaches Vout >= {thr:.4g}V '
+                                f'for every load current')
     else:
         groups: Dict[float, List[DcRow]] = {}
         for r in rows:
@@ -354,9 +358,11 @@ def calc_load_reg(rows: List[DcRow], spec: Dict[str, Any]) -> Tuple[Optional[flo
         cands = {k: g for k, g in groups.items() if len({round(r.iout_ma, 9) for r in g}) >= 2}
         if not cands:
             return None, None, 'no constant-Vin sweep with >= 2 distinct load currents'
-        reg = {k: g for k, g in cands.items() if min(r.vout for r in g) >= REG_FRACTION * vnom - EPS}
-        pool = reg or cands
-        key, grp = max(pool.items(), key=lambda kv: (_span(kv[1], 'iout_ma'), kv[0]))
+        reg = {k: g for k, g in cands.items() if min(r.vout for r in g) >= thr - EPS}
+        if not reg:
+            return None, None, (f'NO_REGULATION: no constant-Vin sweep with >= 2 distinct load currents '
+                                f'reaches Vout >= {thr:.4g}V at every load current')
+        key, grp = max(reg.items(), key=lambda kv: (_span(kv[1], 'iout_ma'), kv[0]))
         label = f'Vin={key:g}V'
     if len({round(r.iout_ma, 9) for r in grp}) < 2:
         return None, None, f'need >= 2 distinct load currents at {label}'

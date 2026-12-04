@@ -253,6 +253,12 @@ class I2cTests(unittest.TestCase):
         self.assertEqual(strict.exit_code, 1)
         self.assertEqual(pick(audit_design(bus(sda_pullup_ohm=1100.0))), [])   # 3.0 mA
 
+    def test_negative_pullup_is_input_error(self):
+        for key in ('sda_pullup_ohm', 'scl_pullup_ohm'):
+            with self.subTest(key=key):
+                with self.assertRaises(InputError):
+                    audit_design(bus(**{key: -2200.0}))
+
     def test_protocol_and_mode_handling(self):
         self.assertEqual(pick(audit_design(bus(protocol='spi', sda_pullup_ohm=None))), [])
         self.assertEqual(len(pick(audit_design(bus(protocol='I2C', sda_pullup_ohm=None)))), 1)
@@ -288,6 +294,21 @@ class UsbCTests(unittest.TestCase):
             with self.subTest(r=value):
                 res = audit_design(port(cc1_pulldown_ohm=value))
                 self.assertEqual([(f.component_id, f.severity) for f in res.findings], [('J1.CC1', 'SMOKE')])
+
+    def test_negative_cc_pulldown_is_input_error(self):
+        for key in ('cc1_pulldown_ohm', 'cc2_pulldown_ohm'):
+            with self.subTest(key=key):
+                with self.assertRaises(InputError):
+                    audit_design(port(**{key: -5100.0}))
+
+    def test_float_tolerance_edges_are_inclusive(self):
+        # 5100*1.1 and float-noise neighbours of the bounds must stay inside 5.1k +/-10%
+        for value in (5100 * 1.1, 5100 * 0.9, 5610.000000000001, 4589.999999999999):
+            with self.subTest(r=value):
+                self.assertEqual(pick(audit_design(port(cc1_pulldown_ohm=value))), [])
+        for value in (5610.000000001, 4589.999999999):
+            with self.subTest(r=value):
+                self.assertEqual(len(pick(audit_design(port(cc1_pulldown_ohm=value)))), 1)
 
     def test_role_handling(self):
         self.assertEqual(pick(audit_design(port(role='source', cc1_pulldown_ohm=None))), [])
@@ -401,6 +422,12 @@ class FileLoadingTests(support.TmpMixin, unittest.TestCase):
             load_and_audit(self.write_bytes('bin.json', bytes([0xff, 0xfe, 0x00, 0x80])))
         with self.assertRaises(FileNotFoundError):
             load_and_audit(self.tmp / 'missing.json')
+
+    def test_huge_integer_literal_is_input_error(self):
+        # CPython's int parser raises ValueError (not JSONDecodeError) above its digit limit
+        path = self.write('big.json', '{"ambient_c": ' + '9' * 5000 + '}')
+        with self.assertRaises(InputError):
+            load_and_audit(path)
 
     def test_utf8_bom_is_accepted(self):
         path = self.write_bytes('bom.json', bytes([0xef, 0xbb, 0xbf]) + b'{}')

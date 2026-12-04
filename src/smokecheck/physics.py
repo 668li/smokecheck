@@ -125,6 +125,8 @@ def read_json_file(path: Any) -> Any:
         raise InputError(
             f'{path}: malformed JSON ({exc.msg} at line {exc.lineno} column {exc.colno})'
         ) from exc
+    except ValueError as exc:
+        raise InputError(f'{path}: malformed JSON ({exc})') from exc
     except RecursionError as exc:
         raise InputError(f'{path}: JSON is nested too deeply') from exc
 
@@ -389,7 +391,6 @@ def _check_io_links(data: Dict[str, Any]) -> List[Finding]:
             if round(iclamp, 12) <= CLAMP_CURRENT_LIMIT_A:
                 continue
         if iclamp is None:
-            prot = f'no level shifter and series resistor is {"absent" if rser is None else "0 ohm"}'
             prot = 'no level shifter and no series resistor' if rser is None else 'no level shifter and 0ohm series resistor'
         else:
             prot = (f'R_series={rser:g}ohm -> I_clamp=({vdrv:g}-{eff:g})/{rser:g}='
@@ -431,7 +432,7 @@ def _check_i2c(data: Dict[str, Any]) -> List[Finding]:
         vdd = _req(bus, 'vdd_v', ctx, gt=0)
         cbus = _opt(bus, 'bus_cap_pf', ctx, default=100.0, gt=0)
         for line, key in (('SDA', 'sda_pullup_ohm'), ('SCL', 'scl_pullup_ohm')):
-            rp = _opt(bus, key, ctx)
+            rp = _opt(bus, key, ctx, ge=0)
             cid = f'{bid}.{line}'
             if rp is None or rp <= 0:
                 out.append(Finding(
@@ -479,7 +480,8 @@ def _check_usbc(data: Dict[str, Any]) -> List[Finding]:
         if role.strip().lower() != 'sink':
             continue
         shared = _flag(port, 'shared_cc_resistor', ctx)
-        cc = {'CC1': _opt(port, 'cc1_pulldown_ohm', ctx), 'CC2': _opt(port, 'cc2_pulldown_ohm', ctx)}
+        cc = {'CC1': _opt(port, 'cc1_pulldown_ohm', ctx, ge=0),
+              'CC2': _opt(port, 'cc2_pulldown_ohm', ctx, ge=0)}
         if shared:
             out.append(Finding(
                 component_id=pid, rule='USBC_CC_MISSING', severity='SMOKE',
@@ -496,7 +498,7 @@ def _check_usbc(data: Dict[str, Any]) -> List[Finding]:
                     message=f'{cid}: no 5.1k pull-down, sink will not be detected [USBC_CC_MISSING]',
                     fix=f'Add a 5.1k (+/-10%) resistor from {name} to GND.',
                 ))
-            elif not (CC_MIN_OHM <= rval <= CC_MAX_OHM):
+            elif not (CC_MIN_OHM <= round(rval, 9) <= CC_MAX_OHM):
                 out.append(Finding(
                     component_id=cid, rule='USBC_CC_MISSING', severity='SMOKE',
                     formula=f'Rd={rval:g}ohm outside [{CC_MIN_OHM:g}, {CC_MAX_OHM:g}]ohm',

@@ -117,6 +117,39 @@ class DcMetricTests(LdoBase):
         self.assertEqual(res.exit_code, 1)
         self.assertIsNone(by_name(res)['line_reg_pct_per_v'].value)
 
+    def test_dead_ldo_load_reg_fails_without_vin_nom(self):
+        # 0 V output at every load: must not be reported as a perfect 0.0 mV load regulation
+        rows = [(3.3, 0.0, 1, 0), (3.3, 0.0, 100, 0)]
+        res = verify_ldo_spec(self.spec(vout_nom_v=1.8, load_reg_delta_mv_max=3.0),
+                              self.write('dc.csv', dc_text(rows=rows)))
+        m = by_name(res)['load_reg_delta_mv']
+        self.assertIsNone(m.value)
+        self.assertFalse(m.passed)
+        self.assertIn('NO_REGULATION', m.detail)
+        self.assertFalse(res.passed)
+        self.assertEqual(res.exit_code, 1)
+
+    def test_dead_ldo_load_reg_fails_with_vin_nom(self):
+        rows = [(3.3, 0.0, 1, 0), (3.3, 0.0, 100, 0)]
+        res = verify_ldo_spec(self.spec(vout_nom_v=1.8, vin_nom_v=3.3, load_reg_delta_mv_max=3.0),
+                              self.write('dc.csv', dc_text(rows=rows)))
+        m = by_name(res)['load_reg_delta_mv']
+        self.assertIsNone(m.value)
+        self.assertFalse(m.passed)
+        self.assertIn('NO_REGULATION', m.detail)
+        self.assertEqual(res.exit_code, 1)
+
+    def test_load_reg_ignores_unregulated_sweep_when_regulated_one_exists(self):
+        # dead sweep at 5.0 V has the wider load span; only the regulated 3.0 V sweep may be used
+        rows = [(5.0, 0.0, 1, 0), (5.0, 0.0, 100, 0),
+                (3.0, 2.003, 1, 40), (3.0, 2.002, 10, 41)]
+        res = verify_ldo_spec(self.spec(load_reg_delta_mv_max=5.0),
+                              self.write('dc.csv', dc_text(rows=rows)))
+        m = by_name(res)['load_reg_delta_mv']
+        self.assertAlmostEqual(m.value, 1.0, places=6)
+        self.assertIn('Vin=3V', m.detail)
+        self.assertTrue(res.passed)
+
     def test_result_is_json_serialisable(self):
         res = verify_ldo_spec(self.spec(dropout_mv_max=300), self.dc())
         data = json.loads(json.dumps(res.to_dict()))
