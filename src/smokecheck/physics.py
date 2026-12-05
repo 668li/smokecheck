@@ -64,6 +64,7 @@ class AuditResult:
     findings: List[Finding] = field(default_factory=list)
     strict: bool = False
     strict_derating: bool = False
+    notes: List[str] = field(default_factory=list)
 
     @property
     def smoke_count(self) -> int:
@@ -100,6 +101,7 @@ class AuditResult:
                 'warn': self.warn_count,
                 'total': len(self.findings),
             },
+            'notes': list(self.notes),
             'findings': [f.to_dict() for f in self.findings],
         }
 
@@ -557,9 +559,41 @@ def audit_design(data: Any, *, strict: bool = False, strict_derating: bool = Fal
     findings += _check_i2c(data)
     findings += _check_usbc(data)
     findings += _check_derating(caps, strict, strict_derating)
-    return AuditResult(findings=findings, strict=strict, strict_derating=strict_derating)
+    incomplete = data.get('incomplete')
+    if incomplete is not None:
+        if not isinstance(incomplete, list):
+            raise InputError('incomplete: must be a list')
+        for idx, item in enumerate(incomplete):
+            if not isinstance(item, dict):
+                raise InputError(f'incomplete[{idx}]: must be an object')
+            cid = str(item.get('id') or f'incomplete[{idx}]')
+            part = str(item.get('part') or '')
+            reason = str(item.get('reason') or 'schematic extraction incomplete')
+            findings.append(Finding(
+                component_id=cid,
+                rule='EXTRACTION_INCOMPLETE',
+                severity='SMOKE',
+                formula='schematic extraction incomplete; physics audit cannot run',
+                message=f'{cid}' + (f' ({part})' if part else '') + f': {reason}',
+                fix='Provide the missing fields in the --params sidecar (see docs/KICAD-SUBSET.md).',
+            ))
+    raw_notes = data.get('notes')
+    notes = [str(note) for note in raw_notes] if isinstance(raw_notes, list) else []
+    return AuditResult(findings=findings, strict=strict, strict_derating=strict_derating, notes=notes)
 
 
-def load_and_audit(path: Any, *, strict: bool = False, strict_derating: bool = False) -> AuditResult:
-    '''Load a design JSON file (UTF-8) and audit it.'''
-    return audit_design(read_json_file(path), strict=strict, strict_derating=strict_derating)
+def load_and_audit(path: Any, *, strict: bool = False, strict_derating: bool = False,
+                   params: Any = None) -> AuditResult:
+    '''Load a design file (JSON or .kicad_sch) and audit it.
+
+    ``.kicad_sch`` files are converted by :mod:`smokecheck.kicad_parser`;
+    ``params`` is an optional JSON sidecar with operating conditions that a
+    schematic cannot express (load current, thermal resistance, ESR, ...).
+    '''
+    p = Path(path)
+    if p.suffix.lower() == '.kicad_sch':
+        from .kicad_parser import load_kicad_design
+        data = load_kicad_design(p, params_path=params)
+    else:
+        data = read_json_file(p)
+    return audit_design(data, strict=strict, strict_derating=strict_derating)

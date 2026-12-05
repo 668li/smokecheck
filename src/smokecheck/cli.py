@@ -12,7 +12,8 @@ from typing import Any, Dict, List, Optional
 
 from . import __version__
 from .ldo_spec import LdoResult, verify_ldo_spec
-from .physics import AuditResult, InputError, load_and_audit
+from .physics import AuditResult, InputError, audit_design, load_and_audit, read_json_file
+from .report_html import render_report, write_report
 
 
 def _configure_stdio() -> None:
@@ -33,8 +34,10 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument('--version', action='version', version=f'smokecheck {__version__}')
     sub = parser.add_subparsers(dest='command')
 
-    audit = sub.add_parser('audit', help='run the 6 anti-smoke physics rules on a design JSON')
-    audit.add_argument('design', help='path to design JSON')
+    audit = sub.add_parser('audit', help='run the 6 anti-smoke physics rules on a design')
+    audit.add_argument('design', help='path to design JSON or .kicad_sch')
+    audit.add_argument('--params', default=None,
+                       help='optional JSON sidecar with LDO/IO operating conditions for .kicad_sch')
     audit.add_argument('--strict', action='store_true',
                        help='treat every WARN as a failure (exit 1)')
     audit.add_argument('--strict-derating', action='store_true',
@@ -46,6 +49,20 @@ def _build_parser() -> argparse.ArgumentParser:
     ldo.add_argument('--dc-csv', default=None, help='DC sweep CSV')
     ldo.add_argument('--ac-csv', default=None, help='AC Bode/PSRR sweep CSV')
     ldo.add_argument('--json', action='store_true', help='machine-readable JSON output')
+
+    report = sub.add_parser('report', help='write a single-file interactive HTML report')
+    report.add_argument('design', help='path to design JSON or .kicad_sch')
+    report.add_argument('--out', default='smokecheck-report.html', help='output HTML path')
+    report.add_argument('--params', default=None,
+                        help='optional JSON sidecar with LDO/IO operating conditions for .kicad_sch')
+    report.add_argument('--spec', default=None, help='optional LDO spec JSON to embed')
+    report.add_argument('--dc-csv', default=None, help='optional LDO DC sweep CSV')
+    report.add_argument('--ac-csv', default=None, help='optional LDO AC sweep CSV')
+    report.add_argument('--title', default=None, help='report title')
+    report.add_argument('--strict', action='store_true',
+                        help='treat every WARN as a failure (exit 1)')
+    report.add_argument('--strict-derating', action='store_true',
+                        help='treat capacitor derating WARN as SMOKE')
 
     demo = sub.add_parser('demo', help='run the bundled examples')
     demo.add_argument('--json', action='store_true', help='machine-readable JSON output')
@@ -72,6 +89,9 @@ def format_audit(path: Any, res: AuditResult) -> str:
         mode = ', strict'
     elif res.strict_derating:
         mode = ', strict-derating'
+    if res.notes:
+        lines.append('notes:')
+        lines.extend(f'  - {note}' for note in res.notes)
     lines.append(f'Result: {res.status} ({res.smoke_count} SMOKE, {res.warn_count} WARN{mode})')
     return '\n'.join(lines)
 
@@ -95,7 +115,10 @@ def format_ldo(res: LdoResult) -> str:
 # ---------------------------------------------------------------- commands
 
 def _cmd_audit(args: argparse.Namespace) -> int:
-    res = load_and_audit(args.design, strict=args.strict, strict_derating=args.strict_derating)
+    if args.params is not None and Path(args.design).suffix.lower() != '.kicad_sch':
+        raise InputError('--params is only supported for .kicad_sch designs')
+    res = load_and_audit(args.design, strict=args.strict, strict_derating=args.strict_derating,
+                         params=args.params)
     if args.json:
         data = res.to_dict()
         data['design'] = str(args.design)
@@ -114,11 +137,50 @@ def _cmd_ldo(args: argparse.Namespace) -> int:
     return res.exit_code
 
 
+def _load_design(path: Any, params: Any = None) -> Dict[str, Any]:
+    p = Path(path)
+    if p.suffix.lower() == '.kicad_sch':
+        from .kicad_parser import load_kicad_design
+        return load_kicad_design(p, params_path=params)
+    if params is not None:
+        raise InputError('--params is only supported for .kicad_sch designs')
+    data = read_json_file(p)
+    if not isinstance(data, dict):
+        raise InputError(f'{path}: design root must be a JSON object')
+    return data
+
+
+def _cmd_report(args: argparse.Namespace) -> int:
+    if not args.spec and (args.dc_csv or args.ac_csv):
+        raise InputError('--dc-csv/--ac-csv require --spec')
+    design = _load_design(args.design, args.params)
+    audit = audit_design(design, strict=args.strict, strict_derating=args.strict_derating)
+    ldo_results: List[LdoResult] = []
+    if args.spec:
+        ldo_results.append(verify_ldo_spec(args.spec, args.dc_csv, args.ac_csv))
+    html = render_report(design, audit, ldo_results, title=args.title)
+    write_report(args.out, html)
+    smoke = sum(1 for f in audit.findings if f.severity == 'SMOKE')
+    warn = sum(1 for f in audit.findings if f.severity == 'WARN')
+    summary = f'{smoke} SMOKE, {warn} WARN'
+    if ldo_results:
+        ldo_fail = sum(1 for r in ldo_results if r.exit_code != 0)
+        summary += f', {ldo_fail}/{len(ldo_results)} LDO FAIL'
+    print(f'SmokeCheck report: {args.out} ({summary})')
+    if audit.exit_code != 0 or any(r.exit_code != 0 for r in ldo_results):
+        return 1
+    return 0
+
+
 def _find_examples() -> Path:
-    for base in (Path(__file__).resolve().parents[2] / 'examples', Path.cwd() / 'examples'):
+    for base in (
+        Path(__file__).resolve().parent / 'examples',
+        Path(__file__).resolve().parents[2] / 'examples',
+        Path.cwd() / 'examples',
+    ):
         if (base / 'smoke-board-bad.json').is_file():
             return base
-    raise InputError('examples/ directory not found (run from a repository checkout)')
+    raise InputError('examples/ directory not found (reinstall the package or run from a repository checkout)')
 
 
 def _cmd_demo(args: argparse.Namespace) -> int:
@@ -179,6 +241,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             return _cmd_audit(args)
         if args.command == 'ldo':
             return _cmd_ldo(args)
+        if args.command == 'report':
+            return _cmd_report(args)
         return _cmd_demo(args)
     except (InputError, ValueError, OSError, OverflowError, RecursionError) as exc:
         msg = _describe(exc)

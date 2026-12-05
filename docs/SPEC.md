@@ -78,3 +78,35 @@ Designed for direct reuse in the **2027 CIC / Zengyi Huichuang LDO Track**:
    - `smokecheck ldo --spec examples/ldo_spec_target.json --dc-csv examples/ldo_dc_pass.csv --ac-csv examples/ldo_ac_pass.csv` -> exits `0`;
    - `smokecheck ldo` with failing LDO CSV -> exits `1`.
 5. Independent read-only red-team review clears all P0 defects.
+
+---
+
+## 6. W2 Addendum (`v0.2.0`)
+
+### 6.1 KiCad schematic input (`src/smokecheck/kicad_parser.py`)
+
+- Reads KiCad 6/7/8/9 `.kicad_sch` S-expressions with a standard-library-only parser (no KiCad installation).
+- Extracts symbol instances, embedded library pin geometry, wires, junctions, power symbols and local/global/hierarchical labels; rebuilds connectivity geometrically.
+- Converts the extracted power tree into the same design JSON schema consumed by `physics.py`.
+- Operating conditions that a schematic cannot express (LDO load current, thermal resistance, ESR, IO voltage domains) are supplied through an optional `--params` JSON sidecar. The supported subset and schema are documented in `docs/KICAD-SUBSET.md`.
+- If an LDO is recognised but its required operating conditions are missing, the audit emits a `SMOKE` `EXTRACTION_INCOMPLETE` finding and exits `1`; it never reports PASS for an unauditable regulator.
+
+### 6.2 Single-file interactive HTML report (`src/smokecheck/report_html.py`)
+
+- Pure-Python string rendering, inline CSS/SVG/JavaScript, zero external CDN or font dependency; works offline.
+- Shows overall PASS/FAIL, SMOKE/WARN counters, an SVG power-tree with smoke nodes highlighted, sortable/filterable findings with full formulas and fixes, extraction notes, and optional embedded LDO spec tables.
+- All user-supplied strings are HTML-escaped.
+
+### 6.3 CLI additions
+
+- `smokecheck audit <design.json|design.kicad_sch> [--params <params.json>] [--strict] [--strict-derating] [--json]`
+- `smokecheck report <design.json|design.kicad_sch> [--out <report.html>] [--params <params.json>] [--spec <spec.json> [--dc-csv <dc.csv>] [--ac-csv <ac.csv>]] [--title <title>] [--strict] [--strict-derating]`
+- `report` returns `1` if the audit fails or any embedded LDO spec fails, while still writing the HTML file; it returns `0` only when all selected checks pass.
+
+### 6.4 W2 Acceptance Gate
+
+1. `python -X utf8 -m unittest discover -s tests` 100% PASS (W1 92 tests + W2 tests).
+2. `smokecheck audit examples/power-tree-demo.kicad_sch --params examples/power-tree-demo.params.json` exits `1` and reports the expected SMOKE rules.
+3. `smokecheck report ...` produces a self-contained HTML file that opens offline and contains no external `<script src>` / stylesheet links.
+4. A real open-source `.kicad_sch` board parses and renders a report in under 1 second (recorded manual verification).
+5. Independent read-only red-team review clears all P0 defects.

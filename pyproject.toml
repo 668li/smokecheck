@@ -4,9 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "smokecheck"
-version = "0.1.0"
+version = "0.2.0"
 description = "Zero-dependency anti-smoke hardware physics linter and LDO spec verifier"
 requires-python = ">=3.10"
+license = {text = "MIT"}
 dependencies = []
 
 [project.scripts]
@@ -14,3 +15,6 @@ smokecheck = "smokecheck.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+smokecheck = ["examples/*.json", "examples/*.csv", "examples/*.kicad_sch"]

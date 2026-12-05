@@ -1,0 +1,33 @@
+{
+  "name": "smoke-board-bad",
+  "description": "12V-powered sensor board that violates every SmokeCheck rule class.",
+  "ambient_c": 25.0,
+  "rails": {"VIN_12V": 12.0, "5V": 5.0, "3V3": 3.3},
+  "ldos": [
+    {"id": "U1", "part": "AMS1117-3.3", "vin_v": 12.0, "vout_v": 3.3, "iout_a": 0.5,
+     "v_do_v": 1.1, "theta_ja_c_per_w": 60.0,
+     "esr_min_ohm": 0.3, "esr_max_ohm": 22.0, "cout_cap_id": "C_OUT_U1"},
+    {"id": "U2", "part": "MIC5205-3.3", "vin_v": 3.5, "vout_v": 3.3, "iout_a": 0.1,
+     "v_do_v": 0.35, "theta_ja_c_per_w": 220.0}
+  ],
+  "io_links": [
+    {"id": "IO_SENSOR_TX", "driver": "SENSOR_5V_TX", "receiver": "MCU_PA10",
+     "v_drv_v": 5.0, "v_io_max_v": 3.6, "tolerant_5v": false, "series_resistor_ohm": 0},
+    {"id": "IO_SENSOR_RX_1K", "driver": "SENSOR_5V_RX", "receiver": "MCU_PA11",
+     "v_drv_v": 5.0, "v_io_max_v": 3.6, "tolerant_5v": false, "series_resistor_ohm": 1000},
+    {"id": "IO_SHIFTED", "driver": "SENSOR_5V_INT", "receiver": "MCU_PB0",
+     "v_drv_v": 5.0, "v_io_max_v": 3.6, "has_level_shifter": true}
+  ],
+  "i2c_buses": [
+    {"id": "I2C1", "protocol": "i2c", "mode": "fast", "vdd_v": 3.3, "bus_cap_pf": 100.0,
+     "sda_pullup_ohm": 10000.0}
+  ],
+  "usb_c_ports": [
+    {"id": "J1", "role": "sink", "shared_cc_resistor": true, "cc1_pulldown_ohm": 5100.0}
+  ],
+  "capacitors": [
+    {"id": "C_OUT_U1", "rail": "3V3", "capacitance_uf": 10.0, "v_rated_v": 6.3, "esr_ohm": 0.01},
+    {"id": "C_IN_12V", "rail": "VIN_12V", "capacitance_uf": 22.0, "v_rated_v": 16.0, "esr_ohm": 0.05},
+    {"id": "C_BULK_5V", "rail": "5V", "capacitance_uf": 100.0, "v_rated_v": 5.0, "esr_ohm": 0.3}
+  ]
+}

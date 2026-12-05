@@ -1,0 +1,14 @@
+{
+  "part_name": "LDO-1V8-LN (300mA low-noise target)",
+  "vout_nom_v": 1.8,
+  "vin_nom_v": 3.3,
+  "iout_rated_ma": 300,
+  "dropout_mv_max": 200,
+  "line_reg_pct_per_v_max": 0.5,
+  "load_reg_mv_per_ma_max": 0.01,
+  "load_reg_delta_mv_max": 3.0,
+  "iq_max_ua": 60,
+  "phase_margin_min_deg": 45,
+  "psrr_1khz_min_db": 65,
+  "psrr_min_db": 25
+}

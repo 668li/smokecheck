@@ -24,7 +24,7 @@ class SubprocessCliTests(support.TmpMixin, unittest.TestCase):
     def test_version(self):
         p = run_cli('--version')
         self.assertEqual(p.returncode, 0)
-        self.assertEqual(p.stdout.strip(), 'smokecheck 0.1.0')
+        self.assertEqual(p.stdout.strip(), 'smokecheck 0.2.0')
 
     def test_audit_bad_board(self):
         p = run_cli('audit', BAD)
@@ -81,6 +81,61 @@ class SubprocessCliTests(support.TmpMixin, unittest.TestCase):
         self.assertEqual(data['status'], 'PASS')
         self.assertEqual(len(data['steps']), 4)
 
+    def test_audit_kicad_schematic(self):
+        demo = EXAMPLES / 'power-tree-demo.kicad_sch'
+        params = EXAMPLES / 'power-tree-demo.params.json'
+        p = run_cli('audit', demo, '--params', params)
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        for rule in ('MAGIC_SMOKE_THERMAL', 'LDO_ESR_UNSTABLE', 'VOLTAGE_DOMAIN_CLASH',
+                     'I2C_PULLUP_ERROR', 'USBC_CC_MISSING', 'CAP_DERATING_LOW'):
+            self.assertIn(rule, p.stdout)
+        data = json.loads(run_cli('audit', demo, '--params', params, '--json').stdout)
+        self.assertEqual(data['status'], 'FAIL')
+        self.assertEqual(data['summary']['smoke'], 6)
+
+    def test_audit_kicad_without_params_is_incomplete(self):
+        demo = EXAMPLES / 'power-tree-demo.kicad_sch'
+        p = run_cli('audit', demo)
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertIn('EXTRACTION_INCOMPLETE', p.stdout)
+        data = json.loads(run_cli('audit', demo, '--json').stdout)
+        self.assertEqual(data['status'], 'FAIL')
+        self.assertTrue(any(f['rule'] == 'EXTRACTION_INCOMPLETE' for f in data['findings']))
+
+    def test_report_command(self):
+        out = self.tmp / 'report.html'
+        p = run_cli('report', BAD, '--out', out)
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertTrue(out.is_file())
+        text = out.read_text(encoding='utf-8')
+        self.assertIn('<!doctype html>', text)
+        self.assertIn('MAGIC_SMOKE_THERMAL', text)
+
+        out2 = self.tmp / 'report-kicad.html'
+        p = run_cli('report', EXAMPLES / 'power-tree-demo.kicad_sch',
+                    '--params', EXAMPLES / 'power-tree-demo.params.json', '--out', out2)
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertTrue(out2.is_file())
+        self.assertIn('Power tree', out2.read_text(encoding='utf-8'))
+
+        out3 = self.tmp / 'report-good.html'
+        p = run_cli('report', GOOD, '--out', out3)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertTrue(out3.is_file())
+
+        # A passing audit must not mask a failing embedded LDO spec.
+        out4 = self.tmp / 'report-ldo-fail.html'
+        p = run_cli('report', GOOD, '--spec', SPEC,
+                    '--dc-csv', EXAMPLES / 'ldo_dc_fail.csv',
+                    '--ac-csv', EXAMPLES / 'ldo_ac_fail.csv', '--out', out4)
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertTrue(out4.is_file())
+
+    def test_params_only_for_kicad_schematic(self):
+        p = run_cli('audit', GOOD, '--params', EXAMPLES / 'power-tree-demo.params.json')
+        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+        self.assertIn('--params is only supported', p.stderr)
+
     def test_usage_and_input_errors_exit_2(self):
         bad_json = self.write('bad.json', '{broken')
         bad_csv = self.write('bad.csv', 'vin,vout' + chr(10) + '1,x' + chr(10))
@@ -96,6 +151,8 @@ class SubprocessCliTests(support.TmpMixin, unittest.TestCase):
             ('ldo', '--spec', SPEC, '--ac-csv', EXAMPLES / 'ldo_ac_pass.csv'),
             ('ldo', '--dc-csv', EXAMPLES / 'ldo_dc_pass.csv'),
             ('audit', GOOD, '--no-such-flag'),
+            ('report',),
+            ('report', self.tmp / 'missing.json', '--out', self.tmp / 'x.html'),
             ('bogus',),
             (),
         ]
@@ -125,7 +182,7 @@ class InProcessCliTests(support.TmpMixin, unittest.TestCase):
     def test_version(self):
         rc, out, _ = call('--version')
         self.assertEqual(rc, 0)
-        self.assertIn('smokecheck 0.1.0', out)
+        self.assertIn('smokecheck 0.2.0', out)
 
     def test_audit_exit_codes(self):
         self.assertEqual(call('audit', BAD)[0], 1)

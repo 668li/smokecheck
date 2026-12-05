@@ -1,21 +1,26 @@
 # NOW.md — `SmokeCheck` (GenHacks 2026 & LDO Spec Verifier)
 
-> 更新时间：2026-12-04 | 仓库：`D:\smokecheck`（当前 HEAD：`5033e5a`） | 上游规划源：`D:\创新\训练场\08-深度选题管道\选题-GenHacks-20261203\04-交付推进清单.md`
+> 更新时间：2026-12-05 | 仓库：`https://github.com/668li/smokecheck`（v0.2.0 公开版本，master） | 上游规划：内部选题台账（未公开）
 
 ## 1. 当前状态与双目标
-- **当前阶段**：**W1 已完成验收并清零红队 P0（2026-12-04）**，下一步进入 **W2（12-11 ~ 12-17）**。
+- **当前阶段**：**W2 已完成（2026-12-05，提前于 12-11 ~ 12-17 窗口）**：KiCad 解析器 + HTML 报告 + 59 块真实开源板实测 + 红队一审 P0 清零。下一步进入 **W3（12-18 ~ 12-25）**。
 - **目标 1（短期死线 `2026-12-26 17:00 ET`）**：交付 GenHacks Track 3 (`AI, Agentic Systems, Cybersecurity, and Dev Tools`) 英文开源仓 + ≤2 分钟 Demo 视频，拿到第一个真实外部签收物并测试 GitHub 吸 Star。
 - **目标 2（明年复用）**：模块 2（`ldo_spec.py`）直接复用至 2027 第十一届集创赛·曾益慧创 LDO 赛道（SPICE 仿真 CSV 与芯片实测数据自动验收）。
 
 ## 2. 协作分工与铁律
 - **Antigravity（当前新会话主控）**：统筹调度、亲自跑全量单测与真机 CLI 冒烟、派发**零共享上下文独立只读红队**审查并督促销账所有 P0。
-- **Claude Code (`claude -p`)**：负责在 `D:\smokecheck` 编写纯 Python ≥3.10 零第三方运行依赖的核心代码、Demo 夹具与 `unittest` 全量测试。
-- **隔离红线**：严禁修改 `D:\创新` 内任何业务或工具文件（仅可于里程碑完成时更新 `选题-GenHacks-20261203\04-交付推进清单.md` 登记表）。
+- **Claude Code (`claude -p`)**：负责在本仓库编写纯 Python ≥3.10 零第三方运行依赖的核心代码、Demo 夹具与 `unittest` 全量测试。
+- **隔离红线**：本仓库只维护交付代码；内部选题与流程材料不进入本仓库。
 
 ## 3. 里程碑进度
 - **W1 (`12-04 ~ 12-10`) [已完成 · 2026-12-04]**：
   - 交付：`pyproject.toml`（`setuptools.build_meta`，`dependencies = []`）+ `src/smokecheck/{__init__,__main__,cli,physics,ldo_spec}.py`（零第三方运行依赖，AST 校验通过）+ 7 份 `examples/` 夹具 + 92 项 `unittest`。
   - 实测：`pip install -e D:\smokecheck --no-build-isolation --no-deps`（`rc=0`）；`smokecheck --version`（`rc=0`，`smokecheck 0.1.0`）；`unittest` `92/92` 全绿（8.35s）；`audit` 坏板 `rc=1`（命中全 7 类规则码）、好板 `--strict --strict-derating` `rc=0`；`ldo` 通过 `rc=0`（8/8）、失败 `rc=1`（0/8）；`demo` 外部目录运行 `rc=0`；缺失文件/缺 CSV/畸形 JSON 均 `rc=2`。
   - 红队：独立只读红队一审（`BLOCK`，检出 `calc_load_reg` 死机 0V 假通过与 I2C/USB-C 负阻未抛 `InputError` 2 项 P0）→ Claude Code（`workbuddy/minimax-m4[1m]`）修复并补回归测试（`5033e5a`）→ 红队二审 `PASS`（`P0_block: []`）。
-- **W2 (`12-11 ~ 12-17`) [下一步]**：`.kicad_sch` S-expression 轻量解析器 (`kicad_parser.py`) + 单页交互 HTML 体检报告 (`report_html.py`) + 开源硬件实例验证 + 红队二审。
+- **W2 (`12-11 ~ 12-17`) [已完成 · 2026-12-05]**：
+  - 交付：`src/smokecheck/kicad_parser.py`（KiCad 9 `.kicad_sch` 子集：元件/引脚/网络/电源符号、轨名推电压、电容值与耐压解析）、`report_html.py`（单页零依赖 HTML 报告）、CLI `audit .kicad_sch` / `report`、examples 作为包数据、`tests/test_kicad_parser.py` + `test_report_html.py` + `test_real_board_regressions.py`。
+  - 实测（59 块真实开源板 / 90 张图，同一把尺子 `tools/measure.py`）：问题 41→35（I2C 16→12、USB-C 4→2），知道电压的轨 85→103，可读容值电容 490/741→724/741，崩溃 0，中位解析 0.0295→0.0282 s，测试 121→140 全绿；6 条消失的 I2C/USB-C 全部核实为误报。
+  - 红队：独立只读一审 REVISE，3 个 P0（`3V3_IO` 读丢、双电压字段假报警、`V24`→2.4V）全部复现并修复、19 条回归测试钉住；按「一轮复核修完即收尾」未开二审。
+  - 如实未达：LDO 可审计 0/21（缺手册三参数）、电容耐压实际检查 0/741（图上无耐压）；「优化 100 倍」未达到。
+  - 许可证：MIT（`LICENSE`，2026-12-05）。
 - **W3 (`12-18 ~ 12-25`)**：1000-Star 级英文 `README.md` + 30 秒 GIF + ≤2 分钟英文 Demo 视频上 YouTube + `12-25` 提前交卷 Devpost + V2EX/Reddit/HN 试水。

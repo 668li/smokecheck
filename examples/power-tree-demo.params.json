@@ -1,0 +1,29 @@
+{
+  "ambient_c": 25.0,
+  "ldo_params": {
+    "U1": {
+      "iout_a": 0.5,
+      "v_do_v": 1.1,
+      "theta_ja_c_per_w": 60.0,
+      "esr_min_ohm": 0.3,
+      "esr_max_ohm": 22.0,
+      "cout_cap_id": "C_OUT"
+    }
+  },
+  "capacitor_params": {
+    "C_OUT": {"esr_ohm": 0.01}
+  },
+  "extra": {
+    "io_links": [
+      {
+        "id": "IO_SENSOR_TX",
+        "driver": "SENSOR_5V_TX",
+        "receiver": "MCU_PA10",
+        "v_drv_v": 5.0,
+        "v_io_max_v": 3.6,
+        "tolerant_5v": false,
+        "series_resistor_ohm": 0
+      }
+    ]
+  }
+}
