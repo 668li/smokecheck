@@ -92,6 +92,18 @@ def git_info(repo_root: Path) -> dict | None:
     }
 
 
+def _is_ancestor_or_self(repo_root: Path, maybe_ancestor: str, tip: str) -> bool:
+    if tip.startswith(maybe_ancestor) or maybe_ancestor.startswith(tip):
+        return True
+    try:
+        proc = subprocess.run(
+            ['git', '-C', str(repo_root), 'merge-base', '--is-ancestor', maybe_ancestor, tip],
+            capture_output=True, text=True, encoding='utf-8', errors='replace')
+    except Exception:
+        return False
+    return proc.returncode == 0
+
+
 def build_report(innovation_root, contest: str, repo_root, git: dict | None = None) -> dict:
     innovation_root = Path(innovation_root)
     repo_root = Path(repo_root)
@@ -146,12 +158,15 @@ def build_report(innovation_root, contest: str, repo_root, git: dict | None = No
         now_head = parse_now_head(repo_root / 'NOW.md')
         if now_head is None:
             checks.append({'name': 'NOW.md HEAD', 'level': 'warn', 'detail': 'NOW.md 未声明「当前 HEAD」'})
-        elif now_head != git['head']:
-            checks.append({'name': 'NOW.md HEAD', 'level': 'fail',
-                           'detail': f'NOW.md 记录 {now_head} 与真实 HEAD {git["head"]} 不一致（文档过期）'})
-        else:
+        elif now_head == git['head']:
             checks.append({'name': 'NOW.md HEAD', 'level': 'ok',
                            'detail': f'NOW.md 与真实 HEAD 一致（{now_head}）'})
+        elif _is_ancestor_or_self(repo_root, now_head, git['head']):
+            checks.append({'name': 'NOW.md HEAD', 'level': 'warn',
+                           'detail': f'NOW.md 落后于 HEAD（记录 {now_head}，当前 {git["head"]}），里程碑收口时刷新'})
+        else:
+            checks.append({'name': 'NOW.md HEAD', 'level': 'fail',
+                           'detail': f'NOW.md 记录 {now_head} 既非当前 {git["head"]} 也非其历史祖先（疑似分叉/伪造）'})
 
     levels = [c['level'] for c in checks]
     exit_code = 1 if 'fail' in levels else 0

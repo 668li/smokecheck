@@ -24,8 +24,8 @@ python -X utf8 tools/innovation_bridge.py --json     # 机器可读
 
 - **只读**：本工具绝不写入 `D:\创新`，符合 `NOW.md` 的隔离红线（创新侧仅允许手工更新
   `04-交付推进清单.md` 登记表）。
-- **不写死历史 HEAD**：只比对 `NOW.md` 声明的「当前 HEAD」与真实 HEAD，历史证据里的旧
-  commit 不算漂移。
+- **HEAD 校验用祖先关系**：`NOW.md` 记录的 HEAD 必须是当前 HEAD 的祖先或相等；落后只告警，
+  分叉/伪造才判失败（避免"提交 NOW.md 本身就会移动 HEAD"的自我满足陷阱）。
 
 ## 待办（创新侧系统优化，另立任务）
 
