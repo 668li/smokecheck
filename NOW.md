@@ -1,6 +1,6 @@
 # NOW.md — `SmokeCheck` (GenHacks 2026 & LDO Spec Verifier)
 
-> 更新时间：2026-12-06 | 仓库：`https://github.com/668li/smokecheck`（v0.2.0+，master） | 上游规划：内部选题台账（未公开）
+> 更新时间：2026-12-06 | 仓库：`https://github.com/668li/smokecheck`（`v0.2.0`，`master`） | 上游规划：内部选题台账（未公开）
 
 ## 1. 当前状态与双目标
 - **当前阶段**：**W2 已完成并完成独立总控验收与缺陷收口（2026-12-06）**：清理公开泄露分支与 10 个残留 worktree、重绑本地 `pip install -e D:\smokecheck`、修复 3 项 `kicad_parser.py` 缺陷与 HTML 节点高亮、补齐 `.github/workflows/ci.yml` 与回归单测（`145/145 OK`）。下一步进入 **W3 收口（YouTube 演示视频 + Devpost 提交）**。
