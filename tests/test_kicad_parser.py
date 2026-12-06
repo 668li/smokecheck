@@ -4,6 +4,7 @@ import unittest
 import support
 from smokecheck.kicad_parser import (
     KicadParseError,
+    _ldo_voltage_from_value,
     _lib_pins,
     _transform,
     kicad_to_design,
@@ -14,7 +15,7 @@ from smokecheck.kicad_parser import (
     parse_sexpr,
     parse_voltage_rating,
 )
-from smokecheck.physics import InputError
+from smokecheck.physics import InputError, audit_design
 
 DEMO = support.EXAMPLES / 'power-tree-demo.kicad_sch'
 PARAMS = support.EXAMPLES / 'power-tree-demo.params.json'
@@ -195,6 +196,53 @@ class ParserErrorTests(support.TmpMixin, unittest.TestCase):
         design = load_kicad_design(DEMO, path)
         self.assertEqual(design['ambient_c'], 25.0)
         self.assertEqual(design['ldos'], [])
+
+
+class RegressionFixTests(support.TmpMixin, unittest.TestCase):
+    def test_scl_only_pullup_is_preserved_when_sda_is_missing(self):
+        # Swap SDA and SCL on the demo schematic so SCL has a 10k pull-up to +3V3 and SDA floats.
+        swapped = DEMO.read_text(encoding='utf-8')
+        swapped = swapped.replace('"SDA"', '"__TMP_SDA__"').replace('"SCL"', '"SDA"').replace('"__TMP_SDA__"', '"SCL"')
+        path = self.write('scl_only.kicad_sch', swapped)
+        design = load_kicad_design(path, PARAMS)
+        bus = design['i2c_buses'][0]
+        self.assertEqual(bus['vdd_v'], 3.3)
+        self.assertAlmostEqual(bus['scl_pullup_ohm'], 10000.0)
+        self.assertNotIn('sda_pullup_ohm', bus)
+        res = audit_design(design)
+        i2c_ids = [f.component_id for f in res.findings if f.rule == 'I2C_PULLUP_ERROR' and f.severity == 'SMOKE']
+        self.assertIn('I2C_1.SDA', i2c_ids)
+        self.assertNotIn('I2C_1.SCL', i2c_ids)
+
+    def test_params_rails_override_participates_in_extraction(self):
+        # Replace +12V power symbol with +BATT (no intrinsic voltage) and supply it via params.rails.
+        text = DEMO.read_text(encoding='utf-8').replace('+12V', '+BATT')
+        sch_path = self.write('batt.kicad_sch', text)
+        params_payload = json.loads(PARAMS.read_text(encoding='utf-8'))
+        params_payload['rails'] = {'+BATT': 12.0}
+        params_path = self.write('batt.params.json', json.dumps(params_payload))
+        design = load_kicad_design(sch_path, params_path)
+        self.assertEqual(design['rails']['+BATT'], 12.0)
+        self.assertEqual(design['ldos'][0]['vin_v'], 12.0)
+        cap = next(c for c in design['capacitors'] if c['id'] == 'C_BULK')
+        self.assertEqual(cap['rail'], '+BATT')
+        self.assertFalse(any("'+BATT'" in n for n in design.get('notes', [])))
+
+    def test_params_rails_validation_rejects_bad_values(self):
+        for bad in ({'VCC': True}, {'VCC': 'five'}, {'VCC': None}):
+            with self.subTest(bad=bad):
+                p = self.write('bad_rails.json', json.dumps({'rails': bad}))
+                with self.assertRaises(InputError):
+                    load_kicad_design(DEMO, p)
+
+    def test_ldo_voltage_from_value_rejects_part_suffix_numbers(self):
+        self.assertEqual(_ldo_voltage_from_value('AMS1117-3.3'), 3.3)
+        self.assertEqual(_ldo_voltage_from_value('LM1117-3V3'), 3.3)
+        self.assertEqual(_ldo_voltage_from_value('AMS1117-5V'), 5.0)
+        self.assertEqual(_ldo_voltage_from_value('AP2112K-1.8V'), 1.8)
+        self.assertIsNone(_ldo_voltage_from_value('MCP1700-3302'))
+        self.assertIsNone(_ldo_voltage_from_value('HT7333-1'))
+        self.assertIsNone(_ldo_voltage_from_value('SPX3819M5-L-3-3'))
 
 
 if __name__ == '__main__':

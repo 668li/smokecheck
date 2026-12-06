@@ -96,6 +96,18 @@ class ReportTests(unittest.TestCase):
             self.assertTrue(out.is_file())
             self.assertIn('<!doctype html>', out.read_text(encoding='utf-8'))
 
+    def test_power_tree_highlights_rail_with_smoke_capacitor(self):
+        design = {
+            'name': 'CapSmokeTree',
+            'rails': {'+12V': 12.0, '+3V3': 3.3},
+            'ldos': [{'id': 'U1', 'part': 'AP2112K-3.3', 'vin_v': 12.0, 'vout_v': 3.3,
+                      'iout_a': 0.05, 'v_do_v': 0.25, 'theta_ja_c_per_w': 60.0}],
+            'capacitors': [{'id': 'C_BULK', 'rail': '+12V', 'v_rated_v': 6.3}],
+        }
+        result = audit_design(design)
+        html = render_report(design, result)
+        self.assertIn('class="node node-smoke"', html)
+
 
 if __name__ == '__main__':
     unittest.main()

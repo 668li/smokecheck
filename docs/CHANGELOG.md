@@ -2,6 +2,19 @@
 
 All notable changes to SmokeCheck are recorded here.
 
+## [Unreleased]
+
+### Fixed
+
+- `_collect_i2c()` now inspects `SDA` and `SCL` pull-ups independently so an `SCL`-only pull-up is preserved when `SDA` is floating.
+- `kicad_to_design()` now validates and merges `params["rails"]` (and `params["extra"]["rails"]`) before component extraction.
+- `_ldo_voltage_from_value()` now accepts explicit decimal/`V` voltage suffixes (`-3.3`, `-3V3`, `-5V`) and rejects part/package codes (`MCP1700-3302`, `HT7333-1`).
+- `report_html.py` now adds `node-smoke` to SVG rail nodes associated with SMOKE capacitor findings.
+
+### Added
+
+- `.github/workflows/ci.yml` cross-platform CI matrix (`ubuntu-latest`, `windows-latest`; Python `3.10`, `3.12`) and 5 regression tests (`145` total tests).
+
 ## [0.2.0] - 2026-12-04
 
 ### Added
@@ -32,7 +45,7 @@ All notable changes to SmokeCheck are recorded here.
 
 ### Verified
 
-- Full unittest suite: 121 tests, all passing.
+- Full unittest suite: 140 tests at v0.2.0 release (145 passing after post-audit fixes).
 - Real open-source board sample (`esp-rust-board.kicad_sch`, 366,745 bytes):
   parse + convert 0.070 s, report generated successfully.
 

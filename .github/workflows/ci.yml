@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ['3.10', '3.12']
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install package (editable)
+        run: python -m pip install -e .
+
+      - name: Verify zero third-party runtime dependencies
+        run: |
+          python -X utf8 - << 'EOF'
+          import ast, pathlib, sys
+          allowed = sys.stdlib_module_names | {"smokecheck", "__future__"}
+          bad = []
+          for p in sorted(pathlib.Path("src/smokecheck").glob("*.py")):
+              tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
+              for node in ast.walk(tree):
+                  if isinstance(node, ast.Import):
+                      for alias in node.names:
+                          top = alias.name.split(".")[0]
+                          if top not in allowed:
+                              bad.append((p.name, top))
+                  elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                      top = node.module.split(".")[0]
+                      if top not in allowed:
+                          bad.append((p.name, top))
+          print("STDLIB_ONLY_OK:", not bad, "VIOLATIONS:", bad)
+          if bad:
+              sys.exit(1)
+          EOF
+
+      - name: Run unit tests
+        run: python -X utf8 -m unittest discover -s tests -v
+
+      - name: CLI smoke checks
+        shell: bash
+        run: |
+          smokecheck --version
+          smokecheck demo
+
+          set +e
+          smokecheck audit examples/power-tree-demo.kicad_sch --params examples/power-tree-demo.params.json
+          rc_kicad=$?
+          smokecheck report examples/power-tree-demo.kicad_sch --params examples/power-tree-demo.params.json --out report.html
+          rc_report=$?
+          set -e
+
+          test "$rc_kicad" -eq 1
+          test "$rc_report" -eq 1
+
+          python -X utf8 - << 'EOF'
+          import pathlib, re, sys
+          txt = pathlib.Path("report.html").read_text(encoding="utf-8")
+          ext = re.findall(r"""(?:src|href)\s*=\s*["'](https?://|//)""", txt, re.I)
+          assert not ext, f"External links found in report.html: {ext}"
+          assert "node-smoke" in txt and "edge-smoke" in txt
+          EOF

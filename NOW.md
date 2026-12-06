@@ -1,9 +1,9 @@
 # NOW.md — `SmokeCheck` (GenHacks 2026 & LDO Spec Verifier)
 
-> 更新时间：2026-12-05 | 仓库：`https://github.com/668li/smokecheck`（v0.2.0 公开版本，master） | 上游规划：内部选题台账（未公开）
+> 更新时间：2026-12-06 | 仓库：`https://github.com/668li/smokecheck`（v0.2.0+，master） | 上游规划：内部选题台账（未公开）
 
 ## 1. 当前状态与双目标
-- **当前阶段**：**W2 已完成（2026-12-05，提前于 12-11 ~ 12-17 窗口）**：KiCad 解析器 + HTML 报告 + 59 块真实开源板实测 + 红队一审 P0 清零。下一步进入 **W3（12-18 ~ 12-25）**。
+- **当前阶段**：**W2 已完成并完成独立总控验收与缺陷收口（2026-12-06）**：清理公开泄露分支与 10 个残留 worktree、重绑本地 `pip install -e D:\smokecheck`、修复 3 项 `kicad_parser.py` 缺陷与 HTML 节点高亮、补齐 `.github/workflows/ci.yml` 与回归单测（`145/145 OK`）。下一步进入 **W3 收口（YouTube 演示视频 + Devpost 提交）**。
 - **目标 1（短期死线 `2026-12-26 17:00 ET`）**：交付 GenHacks Track 3 (`AI, Agentic Systems, Cybersecurity, and Dev Tools`) 英文开源仓 + ≤2 分钟 Demo 视频，拿到第一个真实外部签收物并测试 GitHub 吸 Star。
 - **目标 2（明年复用）**：模块 2（`ldo_spec.py`）直接复用至 2027 第十一届集创赛·曾益慧创 LDO 赛道（SPICE 仿真 CSV 与芯片实测数据自动验收）。
 
@@ -22,5 +22,6 @@
   - 实测（59 块真实开源板 / 90 张图，同一把尺子 `tools/measure.py`）：问题 41→35（I2C 16→12、USB-C 4→2），知道电压的轨 85→103，可读容值电容 490/741→724/741，崩溃 0，中位解析 0.0295→0.0282 s，测试 121→140 全绿；6 条消失的 I2C/USB-C 全部核实为误报。
   - 红队：独立只读一审 REVISE，3 个 P0（`3V3_IO` 读丢、双电压字段假报警、`V24`→2.4V）全部复现并修复、19 条回归测试钉住；按「一轮复核修完即收尾」未开二审。
   - 如实未达：LDO 可审计 0/21（缺手册三参数）、电容耐压实际检查 0/741（图上无耐压）；「优化 100 倍」未达到。
+  - 验收补修（2026-12-06）：修复 `_collect_i2c` 仅 SCL 上拉被丢弃、`params.rails` 未合并、`_ldo_voltage_from_value` 误读型号后缀及 HTML `node-smoke` 高亮；新增 `.github/workflows/ci.yml`，单测扩至 `145/145 OK`；已删远端泄露分支 `668li/feat-integrate-innovation-folder`。
   - 许可证：MIT（`LICENSE`，2026-12-05）。
 - **W3 (`12-18 ~ 12-25`)**：1000-Star 级英文 `README.md` + 30 秒 GIF + ≤2 分钟英文 Demo 视频上 YouTube + `12-25` 提前交卷 Devpost + V2EX/Reddit/HN 试水。

@@ -767,8 +767,16 @@ def _rail_for_net(net: Optional[str], rails: Dict[str, float]) -> Optional[float
 
 
 def _ldo_voltage_from_value(value: str) -> Optional[float]:
-    m = re.search(r'(?:[-/])(\d+(?:\.\d+)?)(?:V)?$', value.strip(), re.IGNORECASE)
-    return float(m.group(1)) if m else None
+    m = re.search(r'(?:[-/])(\d+\.\d+V?|\d+V\d+|\d+V)$', value.strip(), re.IGNORECASE)
+    if not m:
+        return None
+    token = m.group(1).upper()
+    if not token.endswith('V') and 'V' not in token:
+        token += 'V'
+    volts = _voltage_token(token)
+    if volts is None or not (0.5 <= volts <= 60.0):
+        return None
+    return volts
 
 
 # ---------------------------------------------------------------- conversion
@@ -980,18 +988,26 @@ def _collect_i2c(sch: Schematic, rails: Dict[str, float], params: Dict[str, Any]
             notes.append(f'I2C pair {prefix or "(unnamed)"}: only one of SDA/SCL found; skipped auto-detection')
             continue
         sda_net, scl_net = lines['SDA'], lines['SCL']
-        # Find the pull-up rail: a resistor from SDA to any non-ground rail.
+        # Find pull-up resistors on SDA and SCL independently against known rails.
         vdd = None
         sda_r = None
         scl_r = None
+        scl_vdd = None
         for rail_name, rail_v in rails.items():
-            candidates = _resistor_between(sch, sda_net, rail_name)
-            if candidates:
-                sda_r = candidates[0][1]
-                vdd = rail_v
+            if sda_r is None:
+                candidates = _resistor_between(sch, sda_net, rail_name)
+                if candidates:
+                    sda_r = candidates[0][1]
+                    vdd = rail_v
+            if scl_r is None:
                 scl_candidates = _resistor_between(sch, scl_net, rail_name)
-                scl_r = scl_candidates[0][1] if scl_candidates else None
+                if scl_candidates:
+                    scl_r = scl_candidates[0][1]
+                    scl_vdd = rail_v
+            if sda_r is not None and scl_r is not None:
                 break
+        if vdd is None and scl_vdd is not None:
+            vdd = scl_vdd
         if vdd is None:
             # A missing pull-up is a finding, not an extraction failure: use 3.3V default.
             vdd = 3.3
@@ -1056,6 +1072,20 @@ def _merge_extra(design: Dict[str, Any], params: Dict[str, Any]) -> None:
         design.setdefault(key, []).extend(extra)
 
 
+def _collect_user_rails(params: Dict[str, Any]) -> Dict[str, float]:
+    out: Dict[str, float] = {}
+    for where, section in (
+        ('params.rails', _params_section(params, 'rails')),
+        ('params.extra.rails', _params_section(_params_section(params, 'extra'), 'rails')),
+    ):
+        for name in section:
+            volts = _param_number(section, name, where)
+            if volts is None:
+                raise InputError(f'{where}.{name}: expected a number, got None')
+            out[str(name)] = volts
+    return out
+
+
 def kicad_to_design(sch: Schematic, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     '''Convert a parsed schematic into the SmokeCheck design JSON schema.
 
@@ -1068,8 +1098,15 @@ def kicad_to_design(sch: Schematic, params: Optional[Dict[str, Any]] = None) -> 
         params = {}
     if not isinstance(params, dict):
         raise InputError(f'params must be a JSON object, got {type(params).__name__}')
+    user_rails = _collect_user_rails(params)
     notes: List[str] = []
     rails = _collect_rails(sch, notes)
+    if user_rails:
+        rails.update(user_rails)
+        notes = [
+            n for n in notes
+            if not any(n.startswith(f'power net {name!r} has no recognisable voltage') for name in user_rails)
+        ]
     ambient = _param_number(params, 'ambient_c', 'params')
     if ambient is None:
         ambient = 25.0

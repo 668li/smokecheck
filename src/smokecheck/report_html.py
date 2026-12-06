@@ -72,6 +72,11 @@ def _power_tree_svg(design: Dict[str, Any], findings: Sequence[Finding]) -> str:
 
     smoke_ids = {f.component_id for f in findings if f.severity == 'SMOKE'}
     warn_ids = {f.component_id for f in findings if f.severity == 'WARN'}
+    caps = design.get('capacitors') if isinstance(design.get('capacitors'), list) else []
+    smoke_rails = {
+        str(c.get('rail')) for c in caps
+        if isinstance(c, dict) and str(c.get('id')) in smoke_ids and c.get('rail')
+    }
 
     parts: List[str] = [
         f'<svg class="power-tree" viewBox="0 0 {width} {height}" role="img" '
@@ -103,9 +108,10 @@ def _power_tree_svg(design: Dict[str, Any], findings: Sequence[Finding]) -> str:
         parts.append(f'<text class="edge-label" x="{lx:.1f}" y="{ly:.1f}">{_e(label)}</text>')
     for volts in voltages:
         x, y = pos[volts]
-        label = _rail_label(by_voltage.get(volts, []), volts)
+        names = by_voltage.get(volts, [])
+        label = _rail_label(names, volts)
         cls = 'node'
-        if label in smoke_ids:
+        if label in smoke_ids or any(str(n) in smoke_rails or str(n) in smoke_ids for n in names):
             cls += ' node-smoke'
         parts.append(
             f'<g class="{cls}" transform="translate({x:.1f},{y:.1f})">'

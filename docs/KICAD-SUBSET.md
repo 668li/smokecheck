@@ -38,6 +38,9 @@ pass `--params`:
 ```json
 {
   "ambient_c": 25.0,
+  "rails": {
+    "VCC": 5.0
+  },
   "ldo_params": {
     "U1": {
       "iout_a": 0.5,
