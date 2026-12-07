@@ -1,0 +1,992 @@
+{
+  "summary": {
+    "total_repos": 18,
+    "stm32_repos": 6,
+    "esp32_repos": 12,
+    "other_repos": 0,
+    "repos_with_hierarchy": 4,
+    "repos_with_hierarchical_label": 1,
+    "repos_with_global_label": 13,
+    "repos_with_extends": 0,
+    "avg_sch_count": 3.0,
+    "median_sch_count": 1.0,
+    "max_sch_count": 12,
+    "repos_with_pcb": 17,
+    "repos_with_any_dnp": 15,
+    "total_sch_dnp": 10,
+    "total_sch_in_bom_no": 182,
+    "total_pcb_dnp": 18,
+    "total_pcb_exclude_bom": 132,
+    "total_bom_dnp": 0,
+    "repos_with_lcsc": 12,
+    "total_sch_lcsc": 485,
+    "total_pcb_lcsc": 246,
+    "total_bom_lcsc": 435,
+    "repos_with_mpn": 12,
+    "repos_with_rating": 0,
+    "repos_with_ioc": 3,
+    "repos_with_espidf": 11,
+    "repos_with_dts": 0,
+    "repos_with_c_cpp": 17,
+    "repos_with_rust": 1
+  },
+  "repos": [
+    {
+      "repo_dir": "aronreid__ups-to-esp32",
+      "remote_url": "https://github.com/aronreid/ups-to-esp32.git",
+      "commit_sha": "7198a37e9b77e18217dbd295971b9a1b59649cf8",
+      "license": "GPL-3.0",
+      "mcu_family": "ESP32",
+      "mcus_detected": [
+        "ESP32",
+        "ESP32-S3",
+        "ESP32-S3-WROOM-",
+        "ESP32-S3-WROOM-1",
+        "ESP32-S3-WROOM-1-N4"
+      ],
+      "sch_count": 1,
+      "pcb_count": 1,
+      "bom_csv_count": 3,
+      "ioc_count": 0,
+      "dts_count": 0,
+      "sdkconfig_count": 7,
+      "fw_code_count": 187,
+      "fw_types": [
+        "espidf_sdkconfig",
+        "espidf_cmake",
+        "c_cpp"
+      ],
+      "has_sheet_hierarchy": false,
+      "has_hierarchical_label": false,
+      "has_global_label": true,
+      "has_extends": false,
+      "sch_dnp_markers": 0,
+      "sch_in_bom_no": 0,
+      "sch_lcsc_props": 0,
+      "sch_mpn_props": 0,
+      "sch_rating_props": 0,
+      "pcb_dnp_markers": 0,
+      "pcb_exclude_bom": 0,
+      "pcb_lcsc_props": 0,
+      "pcb_mpn_props": 0,
+      "bom_dnp_rows": 0,
+      "bom_lcsc_rows": 94,
+      "i2c_nets": [
+        "SDA",
+        "SCL"
+      ],
+      "crystals": [],
+      "cross_candidates": [
+        {
+          "rule": "FW_HW_BOOTSTRAP_BRICK",
+          "detail": "Strapping pins present in schematic: ['IO0', 'IO12', 'IO15', 'IO2', 'IO45', 'IO46']"
+        },
+        {
+          "rule": "FW_HW_DOUBLE_NO_PULLUP / FW_HW_I2C_ADDR_DRIFT",
+          "detail": "I2C nets detected in schematic: ['SDA', 'SCL']"
+        }
+      ]
+    },
+    {
+      "repo_dir": "cajunpanda__bluetooth-nes-advantage",
+      "remote_url": "https://github.com/cajunpanda/bluetooth-nes-advantage.git",
+      "commit_sha": "5150f6db81f4e4580fe311678d5b6b3a6ea0ebc4",
+      "license": "MIT",
+      "mcu_family": "ESP32",
+      "mcus_detected": [
+        "ESP32",
+        "ESP32-D0WD-V3",
+        "ESP32-WROOM-",
+        "ESP32-WROOM-32E",
+        "ESP32-WROOM-32E-N4"
+      ],
+      "sch_count": 1,
+      "pcb_count": 1,
+      "bom_csv_count": 0,
+      "ioc_count": 0,
+      "dts_count": 0,
+      "sdkconfig_count": 1,
+      "fw_code_count": 193,
+      "fw_types": [
+        "espidf_sdkconfig",
+        "espidf_cmake",
+        "c_cpp"
+      ],
+      "has_sheet_hierarchy": false,
+      "has_hierarchical_label": false,
+      "has_global_label": true,
+      "has_extends": false,
+      "sch_dnp_markers": 0,
+      "sch_in_bom_no": 2,
+      "sch_lcsc_props": 35,
+      "sch_mpn_props": 37,
+      "sch_rating_props": 0,
+      "pcb_dnp_markers": 6,
+      "pcb_exclude_bom": 9,
+      "pcb_lcsc_props": 35,
+      "pcb_mpn_props": 37,
+      "bom_dnp_rows": 0,
+      "bom_lcsc_rows": 0,
+      "i2c_nets": [],
+      "crystals": [],
+      "cross_candidates": [
+        {
+          "rule": "FW_HW_BOOTSTRAP_BRICK",
+          "detail": "Strapping pins present in schematic: ['GPIO0', 'IO0', 'IO12', 'IO15', 'IO2']"
+        }
+      ]
+    },
+    {
+      "repo_dir": "cajunpanda__gameboy-hifi-audio",
+      "remote_url": "https://github.com/cajunpanda/gameboy-hifi-audio.git",
+      "commit_sha": "f2094044b435fb053f2f9f22c663e5f46715fd3b",
+      "license": "MIT",
+      "mcu_family": "ESP32",
+      "mcus_detected": [
+        "ESP32",
+        "ESP32-PICO-MINI-",
+        "ESP32-PICO-MINI-02",
+        "ESP32-PICO-MINI-02-N8R2",
+        "ESP32-PICO-MINI-02-N8R2CT-ND"
+      ],
+      "sch_count": 2,
+      "pcb_count": 2,
+      "bom_csv_count": 0,
+      "ioc_count": 0,
+      "dts_count": 0,
+      "sdkconfig_count": 1,
+      "fw_code_count": 28,
+      "fw_types": [
+        "espidf_sdkconfig",
+        "espidf_cmake",
+        "c_cpp"
+      ],
+      "has_sheet_hierarchy": false,
+      "has_hierarchical_label": false,
+      "has_global_label": true,
+      "has_extends": false,
+      "sch_dnp_markers": 0,
+      "sch_in_bom_no": 65,
+      "sch_lcsc_props": 61,
+      "sch_mpn_props": 62,
+      "sch_rating_props": 0,
+      "pcb_dnp_markers": 1,
+      "pcb_exclude_bom": 9,
+      "pcb_lcsc_props": 60,
+      "pcb_mpn_props": 60,
+      "bom_dnp_rows": 0,
+      "bom_lcsc_rows": 0,
+      "i2c_nets": [
+        "I2C_SDA",
+        "I2C_SCL"
+      ],
+      "crystals": [],
+      "cross_candidates": [
+        {
+          "rule": "FW_HW_BOOTSTRAP_BRICK",
+          "detail": "Strapping pins present in schematic: ['GPIO0', 'GPIO12', 'GPIO15', 'GPIO2']"
+        },
+        {
+          "rule": "FW_HW_DOUBLE_NO_PULLUP / FW_HW_I2C_ADDR_DRIFT",
+          "detail": "I2C nets detected in schematic: ['I2C_SDA', 'I2C_SCL']"
+        }
+      ]
+    },
+    {
+      "repo_dir": "d0ng3o__esp32_turd_scooter_controller",
+      "remote_url": "https://github.com/d0ng3o/esp32_turd_scooter_controller.git",
+      "commit_sha": "bb58176d3d9c8df18c89fc3429257378ff7972d4",
+      "license": "GPL-3.0",
+      "mcu_family": "ESP32",
+      "mcus_detected": [
+        "ESP32-C3"
+      ],
+      "sch_count": 1,
+      "pcb_count": 1,
+      "bom_csv_count": 1,
+      "ioc_count": 0,
+      "dts_count": 0,
+      "sdkconfig_count": 1,
+      "fw_code_count": 35,
+      "fw_types": [
+        "espidf_sdkconfig",
+        "espidf_cmake",
+        "c_cpp"
+      ],
+      "has_sheet_hierarchy": false,
+      "has_hierarchical_label": false,
+      "has_global_label": true,
+      "has_extends": false,
+      "sch_dnp_markers": 0,
+      "sch_in_bom_no": 5,
+      "sch_lcsc_props": 40,
+      "sch_mpn_props": 5,
+      "sch_rating_props": 0,
+      "pcb_dnp_markers": 0,
+      "pcb_exclude_bom": 4,
+      "pcb_lcsc_props": 35,
+      "pcb_mpn_props": 0,
+      "bom_dnp_rows": 0,
+      "bom_lcsc_rows": 18,
+      "i2c_nets": [
+        "I2C_SDA",
+        "I2C_SCL"
+      ],
+      "crystals": [],
+      "cross_candidates": [
+        {
+          "rule": "FW_HW_DOUBLE_NO_PULLUP / FW_HW_I2C_ADDR_DRIFT",
+          "detail": "I2C nets detected in schematic: ['I2C_SDA', 'I2C_SCL']"
+        }
+      ]
+    },
+    {
+      "repo_dir": "DADDesign-Projects__Asynchronous-SPDIF-Mixer",
+      "remote_url": "https://github.com/DADDesign-Projects/Asynchronous-SPDIF-Mixer.git",
+      "commit_sha": "0a4008a0825cbdecd9b294c0d539558beefa1272",
+      "license": "MIT",
+      "mcu_family": "STM32",
+      "mcus_detected": [
+        "STM32H743VIT6"
+      ],
+      "sch_count": 5,
+      "pcb_count": 1,
+      "bom_csv_count": 0,
+      "ioc_count": 1,
+      "dts_count": 0,
+      "sdkconfig_count": 0,
+      "fw_code_count": 145,
+      "fw_types": [
+        "ioc",
+        "c_cpp"
+      ],
+      "has_sheet_hierarchy": true,
+      "has_hierarchical_label": false,
+      "has_global_label": true,
+      "has_extends": false,
+      "sch_dnp_markers": 0,
+      "sch_in_bom_no": 0,
+      "sch_lcsc_props": 0,
+      "sch_mpn_props": 8,
+      "sch_rating_props": 0,
+      "pcb_dnp_markers": 0,
+      "pcb_exclude_bom": 4,
+      "pcb_lcsc_props": 0,
+      "pcb_mpn_props": 0,
+      "bom_dnp_rows": 0,
+      "bom_lcsc_rows": 0,
+      "i2c_nets": [],
+      "crystals": [
+        "25Mhz"
+      ],
+      "cross_candidates": [
+        {
+          "rule": "FW_HW_HSE_CLOCK_DRIFT",
+          "detail": "ioc HSE_VALUE=n/a, sch crystals=['25Mhz']"
+        },
+        {
+          "rule": "FW_HW_BUS_CAP_LOAD",
+          "detail": "High-speed QSPI/OCTOSPI/SDIO peripheral detected in firmware/ioc"
+        }
+      ]
+    },
+    {
+      "repo_dir": "dazchi__bx-tacho",
+      "remote_url": "https://github.com/dazchi/bx-tacho.git",
+      "commit_sha": "5729ab05fbcd2f612baf2f4dbedd6aff2d9dbb4e",
+      "license": "GPL-3.0",
+      "mcu_family": "ESP32",
+      "mcus_detected": [
+        "ESP32",
+        "ESP32-C3",
+        "ESP32-C3-WROOM-",
+        "ESP32-C3-WROOM-02"
+      ],
+      "sch_count": 1,
+      "pcb_count": 1,
+      "bom_csv_count": 0,
+      "ioc_count": 0,
+      "dts_count": 0,
+      "sdkconfig_count": 2,
+      "fw_code_count": 46,
+      "fw_types": [
+        "espidf_sdkconfig",
+        "espidf_cmake",
+        "c_cpp"
+      ],
+      "has_sheet_hierarchy": false,
+      "has_hierarchical_label": false,
+      "has_global_label": false,
+      "has_extends": false,
+      "sch_dnp_markers": 1,
+      "sch_in_bom_no": 1,
+      "sch_lcsc_props": 66,
+      "sch_mpn_props": 18,
+      "sch_rating_props": 0,
+      "pcb_dnp_markers": 1,
+      "pcb_exclude_bom": 2,
+      "pcb_lcsc_props": 47,
+      "pcb_mpn_props": 10,
+      "bom_dnp_rows": 0,
+      "bom_lcsc_rows": 0,
+      "i2c_nets": [
+        "OLED_SCL",
+        "OLED_SDA"
+      ],
+      "crystals": [],
+      "cross_candidates": [
+        {
+          "rule": "FW_HW_BOOTSTRAP_BRICK",
+          "detail": "Strapping pins present in schematic: ['IO0', 'IO2']"
+        },
+        {
+          "rule": "FW_HW_DOUBLE_NO_PULLUP / FW_HW_I2C_ADDR_DRIFT",
+          "detail": "I2C nets detected in schematic: ['OLED_SCL', 'OLED_SDA']"
+        }
+      ]
+    },
+    {
+      "repo_dir": "ForestHubAI__boardsmith",
+      "remote_url": "https://github.com/ForestHubAI/boardsmith.git",
+      "commit_sha": "ef480bc6b4f6b4a16277a1d93f508d298205ef87",
+      "license": "AGPL-3.0",
+      "mcu_family": "STM32",
+      "mcus_detected": [
+        "ESP32-WROOM-",
+        "ESP32-WROOM-32",
+        "STM32F405RGT6"
+      ],
+      "sch_count": 12,
+      "pcb_count": 0,
+      "bom_csv_count": 10,
+      "ioc_count": 0,
+      "dts_count": 0,
+      "sdkconfig_count": 0,
+      "fw_code_count": 18,
+      "fw_types": [
+        "espidf_cmake",
+        "c_cpp"
+      ],
+      "has_sheet_hierarchy": false,
+      "has_hierarchical_label": false,
+      "has_global_label": false,
+      "has_extends": false,
+      "sch_dnp_markers": 0,
+      "sch_in_bom_no": 31,
+      "sch_lcsc_props": 0,
+      "sch_mpn_props": 253,
+      "sch_rating_props": 0,
+      "pcb_dnp_markers": 0,
+      "pcb_exclude_bom": 0,
+      "pcb_lcsc_props": 0,
+      "pcb_mpn_props": 0,
+      "bom_dnp_rows": 0,
+      "bom_lcsc_rows": 0,
+      "i2c_nets": [
+        "SDA",
+        "SCL",
+        "SCLK"
+      ],
+      "crystals": [],
+      "cross_candidates": [
+        {
+          "rule": "FW_HW_DOUBLE_NO_PULLUP / FW_HW_I2C_ADDR_DRIFT",
+          "detail": "I2C nets detected in schematic: ['SDA', 'SCL', 'SCLK']"
+        },
+        {
+          "rule": "FW_HW_BUS_CAP_LOAD",
+          "detail": "High-speed QSPI/OCTOSPI/SDIO peripheral detected in firmware/ioc"
+        }
+      ]
+    },
+    {
+      "repo_dir": "GuitarML__GuitarPedalSTM32",
+      "remote_url": "https://github.com/GuitarML/GuitarPedalSTM32.git",
+      "commit_sha": "72dfd26114fa515f8440eb86c7d32173be304a98",
+      "license": "MIT",
+      "mcu_family": "STM32",
+      "mcus_detected": [
+        "STM32H7B0",
+        "STM32H7B0VB",
+        "STM32H7B0VBT6",
+        "STM32H7B0VBTX"
+      ],
+      "sch_count": 7,
+      "pcb_count": 1,
+      "bom_csv_count": 1,
+      "ioc_count": 1,
+      "dts_count": 0,
+      "sdkconfig_count": 0,
+      "fw_code_count": 106,
+      "fw_types": [
+        "ioc",
+        "c_cpp"
+      ],
+      "has_sheet_hierarchy": true,
+      "has_hierarchical_label": false,
+      "has_global_label": true,
+      "has_extends": false,
+      "sch_dnp_markers": 0,
+      "sch_in_bom_no": 0,
+      "sch_lcsc_props": 5,
+      "sch_mpn_props": 6,
+      "sch_rating_props": 0,
+      "pcb_dnp_markers": 0,
+      "pcb_exclude_bom": 0,
+      "pcb_lcsc_props": 0,
+      "pcb_mpn_props": 0,
+      "bom_dnp_rows": 0,
+      "bom_lcsc_rows": 38,
+      "i2c_nets": [
+        "I2C_SDA",
+        "I2C_SCL"
+      ],
+      "crystals": [],
+      "cross_candidates": [
+        {
+          "rule": "FW_HW_DOUBLE_NO_PULLUP / FW_HW_I2C_ADDR_DRIFT",
+          "detail": "I2C nets detected in schematic: ['I2C_SDA', 'I2C_SCL']"
+        },
+        {
+          "rule": "FW_HW_HSE_CLOCK_DRIFT",
+          "detail": "ioc HSE_VALUE=16000000, sch crystals=[]"
+        },
+        {
+          "rule": "FW_HW_DOUBLE_NO_PULLUP",
+          "detail": "stm32h7b0vbt6_guitar_pedal.ioc configures I2C (2 directives)"
+        },
+        {
+          "rule": "FW_HW_BUS_CAP_LOAD",
+          "detail": "High-speed QSPI/OCTOSPI/SDIO peripheral detected in firmware/ioc"
+        }
+      ]
+    },
+    {
+      "repo_dir": "Jana-Marie__analog-toolkit",
+      "remote_url": "https://github.com/Jana-Marie/analog-toolkit.git",
+      "commit_sha": "c97bcc3512fb96a0b8f981e363db583b22aa6423",
+      "license": "CERN-OHL-S-2.0",
+      "mcu_family": "STM32",
+      "mcus_detected": [
+        "STM32CUBE",
+        "STM32G431K",
+        "STM32G431K8T6",
+        "STM32G431K8TX",
+        "STM32G474CC",
+        "STM32G474CCUX",
+        "STM32G4X4"
+      ],
+      "sch_count": 2,
+      "pcb_count": 2,
+      "bom_csv_count": 0,
+      "ioc_count": 5,
+      "dts_count": 0,
+      "sdkconfig_count": 0,
+      "fw_code_count": 4013,
+      "fw_types": [
+        "ioc",
+        "c_cpp"
+      ],
+      "has_sheet_hierarchy": false,
+      "has_hierarchical_label": false,
+      "has_global_label": true,
+      "has_extends": false,
+      "sch_dnp_markers": 0,
+      "sch_in_bom_no": 4,
+      "sch_lcsc_props": 28,
+      "sch_mpn_props": 0,
+      "sch_rating_props": 0,
+      "pcb_dnp_markers": 0,
+      "pcb_exclude_bom": 5,
+      "pcb_lcsc_props": 29,
+      "pcb_mpn_props": 0,
+      "bom_dnp_rows": 0,
+      "bom_lcsc_rows": 0,
+      "i2c_nets": [],
+      "crystals": [],
+      "cross_candidates": [
+        {
+          "rule": "FW_HW_HSE_CLOCK_DRIFT",
+          "detail": "ioc HSE_VALUE=8000000, sch crystals=[]"
+        },
+        {
+          "rule": "FW_HW_DOUBLE_NO_PULLUP",
+          "detail": "firmware.ioc configures I2C (4 directives)"
+        },
+        {
+          "rule": "FW_HW_HSE_CLOCK_DRIFT",
+          "detail": "ioc HSE_VALUE=8000000, sch crystals=[]"
+        },
+        {
+          "rule": "FW_HW_HSE_CLOCK_DRIFT",
+          "detail": "ioc HSE_VALUE=8000000, sch crystals=[]"
+        },
+        {
+          "rule": "FW_HW_DOUBLE_NO_PULLUP",
+          "detail": "firmware.ioc configures I2C (4 directives)"
+        },
+        {
+          "rule": "FW_HW_HSE_CLOCK_DRIFT",
+          "detail": "ioc HSE_VALUE=8000000, sch crystals=[]"
+        },
+        {
+          "rule": "FW_HW_HSE_CLOCK_DRIFT",
+          "detail": "ioc HSE_VALUE=8000000, sch crystals=[]"
+        },
+        {
+          "rule": "FW_HW_DOUBLE_NO_PULLUP",
+          "detail": "firmware.ioc configures I2C (1 directives)"
+        }
+      ]
+    },
+    {
+      "repo_dir": "Jana-Marie__EF-S-Adapter",
+      "remote_url": "https://github.com/Jana-Marie/EF-S-Adapter.git",
+      "commit_sha": "fea1dd99eeb21a772cd7713c1606622355f8a774",
+      "license": "MIT",
+      "mcu_family": "STM32",
+      "mcus_detected": [
+        "STM32F042F6PX",
+        "STM32F0X2"
+      ],
+      "sch_count": 1,
+      "pcb_count": 2,
+      "bom_csv_count": 0,
+      "ioc_count": 0,
+      "dts_count": 0,
+      "sdkconfig_count": 0,
+      "fw_code_count": 808,
+      "fw_types": [
+        "c_cpp"
+      ],
+      "has_sheet_hierarchy": false,
+      "has_hierarchical_label": false,
+      "has_global_label": true,
+      "has_extends": false,
+      "sch_dnp_markers": 0,
+      "sch_in_bom_no": 0,
+      "sch_lcsc_props": 0,
+      "sch_mpn_props": 0,
+      "sch_rating_props": 0,
+      "pcb_dnp_markers": 0,
+      "pcb_exclude_bom": 1,
+      "pcb_lcsc_props": 0,
+      "pcb_mpn_props": 0,
+      "bom_dnp_rows": 0,
+      "bom_lcsc_rows": 0,
+      "i2c_nets": [],
+      "crystals": [],
+      "cross_candidates": []
+    },
+    {
+      "repo_dir": "koggertech__Kogger_UART_WiFi_Bridge",
+      "remote_url": "https://github.com/koggertech/Kogger_UART_WiFi_Bridge.git",
+      "commit_sha": "16f548d553ddba116ae3b9bf8a50a50aee8de07f",
+      "license": "MIT",
+      "mcu_family": "ESP32",
+      "mcus_detected": [
+        "ESP32-C3",
+        "ESP32-C3-MINI-",
+        "ESP32-C3-MINI-1U"
+      ],
+      "sch_count": 1,
+      "pcb_count": 1,
+      "bom_csv_count": 1,
+      "ioc_count": 0,
+      "dts_count": 0,
+      "sdkconfig_count": 4,
+      "fw_code_count": 64,
+      "fw_types": [
+        "espidf_sdkconfig",
+        "espidf_cmake",
+        "c_cpp"
+      ],
+      "has_sheet_hierarchy": false,
+      "has_hierarchical_label": false,
+      "has_global_label": false,
+      "has_extends": false,
+      "sch_dnp_markers": 0,
+      "sch_in_bom_no": 4,
+      "sch_lcsc_props": 0,
+      "sch_mpn_props": 37,
+      "sch_rating_props": 0,
+      "pcb_dnp_markers": 0,
+      "pcb_exclude_bom": 4,
+      "pcb_lcsc_props": 0,
+      "pcb_mpn_props": 37,
+      "bom_dnp_rows": 0,
+      "bom_lcsc_rows": 0,
+      "i2c_nets": [],
+      "crystals": [],
+      "cross_candidates": [
+        {
+          "rule": "FW_HW_BOOTSTRAP_BRICK",
+          "detail": "Strapping pins present in schematic: ['IO0', 'IO2']"
+        }
+      ]
+    },
+    {
+      "repo_dir": "marcelpetrick__sensorly-unhinged",
+      "remote_url": "https://github.com/marcelpetrick/sensorly-unhinged.git",
+      "commit_sha": "c1735d4a8eee30811e91fd7e3c240b625ca2cb1e",
+      "license": "GPL-3.0",
+      "mcu_family": "ESP32",
+      "mcus_detected": [
+        "ESP32",
+        "ESP32-C6",
+        "ESP32-C6-MINI-",
+        "ESP32-C6-MINI-1",
+        "ESP32-C6-MINI-1-N4"
+      ],
+      "sch_count": 1,
+      "pcb_count": 2,
+      "bom_csv_count": 1,
+      "ioc_count": 0,
+      "dts_count": 0,
+      "sdkconfig_count": 1,
+      "fw_code_count": 9,
+      "fw_types": [
+        "espidf_sdkconfig",
+        "espidf_cmake",
+        "c_cpp"
+      ],
+      "has_sheet_hierarchy": false,
+      "has_hierarchical_label": false,
+      "has_global_label": true,
+      "has_extends": false,
+      "sch_dnp_markers": 1,
+      "sch_in_bom_no": 17,
+      "sch_lcsc_props": 0,
+      "sch_mpn_props": 0,
+      "sch_rating_props": 0,
+      "pcb_dnp_markers": 2,
+      "pcb_exclude_bom": 34,
+      "pcb_lcsc_props": 0,
+      "pcb_mpn_props": 0,
+      "bom_dnp_rows": 0,
+      "bom_lcsc_rows": 0,
+      "i2c_nets": [
+        "SDA",
+        "SCL"
+      ],
+      "crystals": [],
+      "cross_candidates": [
+        {
+          "rule": "FW_HW_BOOTSTRAP_BRICK",
+          "detail": "Strapping pins present in schematic: ['IO0', 'IO12', 'IO15', 'IO2']"
+        },
+        {
+          "rule": "FW_HW_DOUBLE_NO_PULLUP / FW_HW_I2C_ADDR_DRIFT",
+          "detail": "I2C nets detected in schematic: ['SDA', 'SCL']"
+        }
+      ]
+    },
+    {
+      "repo_dir": "MuffinByteLabs__esp32s3-plant-monitor",
+      "remote_url": "https://github.com/MuffinByteLabs/esp32s3-plant-monitor.git",
+      "commit_sha": "04b98e40dccaddb10dd7cda698122e4241da181c",
+      "license": "CERN-OHL-S-2.0",
+      "mcu_family": "ESP32",
+      "mcus_detected": [
+        "ESP32",
+        "ESP32-S3",
+        "ESP32-S3-WROOM-",
+        "ESP32-S3-WROOM-1"
+      ],
+      "sch_count": 8,
+      "pcb_count": 1,
+      "bom_csv_count": 2,
+      "ioc_count": 0,
+      "dts_count": 0,
+      "sdkconfig_count": 0,
+      "fw_code_count": 9,
+      "fw_types": [
+        "c_cpp"
+      ],
+      "has_sheet_hierarchy": true,
+      "has_hierarchical_label": false,
+      "has_global_label": true,
+      "has_extends": false,
+      "sch_dnp_markers": 2,
+      "sch_in_bom_no": 19,
+      "sch_lcsc_props": 54,
+      "sch_mpn_props": 2,
+      "sch_rating_props": 0,
+      "pcb_dnp_markers": 2,
+      "pcb_exclude_bom": 19,
+      "pcb_lcsc_props": 0,
+      "pcb_mpn_props": 1,
+      "bom_dnp_rows": 0,
+      "bom_lcsc_rows": 28,
+      "i2c_nets": [
+        "SCL",
+        "SDA"
+      ],
+      "crystals": [],
+      "cross_candidates": [
+        {
+          "rule": "FW_HW_BOOTSTRAP_BRICK",
+          "detail": "Strapping pins present in schematic: ['IO0', 'IO12', 'IO15', 'IO2', 'IO45', 'IO46']"
+        },
+        {
+          "rule": "FW_HW_DOUBLE_NO_PULLUP / FW_HW_I2C_ADDR_DRIFT",
+          "detail": "I2C nets detected in schematic: ['SCL', 'SDA']"
+        }
+      ]
+    },
+    {
+      "repo_dir": "nikolaus018__dji-fcc-esp32",
+      "remote_url": "https://github.com/nikolaus018/dji-fcc-esp32.git",
+      "commit_sha": "bc505be31b46a58ce4bdc7a9194658174da46475",
+      "license": "MIT",
+      "mcu_family": "ESP32",
+      "mcus_detected": [
+        "ESP32",
+        "ESP32-S2-MINI-1",
+        "ESP32-S3",
+        "ESP32-S3-MINI-",
+        "ESP32-S3-MINI-1",
+        "ESP32-S3-MINI-1-N8"
+      ],
+      "sch_count": 1,
+      "pcb_count": 1,
+      "bom_csv_count": 3,
+      "ioc_count": 0,
+      "dts_count": 0,
+      "sdkconfig_count": 2,
+      "fw_code_count": 25,
+      "fw_types": [
+        "espidf_sdkconfig",
+        "espidf_cmake",
+        "c_cpp"
+      ],
+      "has_sheet_hierarchy": false,
+      "has_hierarchical_label": false,
+      "has_global_label": true,
+      "has_extends": false,
+      "sch_dnp_markers": 0,
+      "sch_in_bom_no": 12,
+      "sch_lcsc_props": 0,
+      "sch_mpn_props": 17,
+      "sch_rating_props": 0,
+      "pcb_dnp_markers": 0,
+      "pcb_exclude_bom": 13,
+      "pcb_lcsc_props": 0,
+      "pcb_mpn_props": 17,
+      "bom_dnp_rows": 0,
+      "bom_lcsc_rows": 70,
+      "i2c_nets": [],
+      "crystals": [],
+      "cross_candidates": [
+        {
+          "rule": "FW_HW_BOOTSTRAP_BRICK",
+          "detail": "Strapping pins present in schematic: ['IO0', 'IO12', 'IO15', 'IO2', 'IO45', 'IO46']"
+        }
+      ]
+    },
+    {
+      "repo_dir": "nikolaus018__garageDoor-pro",
+      "remote_url": "https://github.com/nikolaus018/garageDoor-pro.git",
+      "commit_sha": "83a4203ae587d2c6f83ed813bd92da35b114c0b4",
+      "license": "MIT",
+      "mcu_family": "ESP32",
+      "mcus_detected": [
+        "ESP32",
+        "ESP32-C3",
+        "ESP32-C3-MINI-",
+        "ESP32-C3-MINI-1",
+        "ESP32-C3-MINI-1-H4X",
+        "ESP32-S3"
+      ],
+      "sch_count": 1,
+      "pcb_count": 1,
+      "bom_csv_count": 3,
+      "ioc_count": 0,
+      "dts_count": 0,
+      "sdkconfig_count": 3,
+      "fw_code_count": 24,
+      "fw_types": [
+        "espidf_sdkconfig",
+        "espidf_cmake",
+        "c_cpp"
+      ],
+      "has_sheet_hierarchy": false,
+      "has_hierarchical_label": false,
+      "has_global_label": false,
+      "has_extends": false,
+      "sch_dnp_markers": 0,
+      "sch_in_bom_no": 13,
+      "sch_lcsc_props": 34,
+      "sch_mpn_props": 34,
+      "sch_rating_props": 0,
+      "pcb_dnp_markers": 0,
+      "pcb_exclude_bom": 12,
+      "pcb_lcsc_props": 34,
+      "pcb_mpn_props": 34,
+      "bom_dnp_rows": 0,
+      "bom_lcsc_rows": 50,
+      "i2c_nets": [],
+      "crystals": [],
+      "cross_candidates": [
+        {
+          "rule": "FW_HW_BOOTSTRAP_BRICK",
+          "detail": "Strapping pins present in schematic: ['GPIO0', 'GPIO2', 'IO0', 'IO2']"
+        }
+      ]
+    },
+    {
+      "repo_dir": "Pippadi__combadge",
+      "remote_url": "https://github.com/Pippadi/combadge.git",
+      "commit_sha": "1bcbc107b933cac1ac5d8c57c548683c93237cda",
+      "license": "GPL-3.0",
+      "mcu_family": "ESP32",
+      "mcus_detected": [
+        "ESP32",
+        "ESP32-S3-WROOM-",
+        "ESP32-S3-WROOM-1"
+      ],
+      "sch_count": 5,
+      "pcb_count": 1,
+      "bom_csv_count": 0,
+      "ioc_count": 0,
+      "dts_count": 0,
+      "sdkconfig_count": 0,
+      "fw_code_count": 13,
+      "fw_types": [
+        "c_cpp"
+      ],
+      "has_sheet_hierarchy": true,
+      "has_hierarchical_label": true,
+      "has_global_label": true,
+      "has_extends": false,
+      "sch_dnp_markers": 0,
+      "sch_in_bom_no": 7,
+      "sch_lcsc_props": 0,
+      "sch_mpn_props": 0,
+      "sch_rating_props": 0,
+      "pcb_dnp_markers": 0,
+      "pcb_exclude_bom": 14,
+      "pcb_lcsc_props": 0,
+      "pcb_mpn_props": 0,
+      "bom_dnp_rows": 0,
+      "bom_lcsc_rows": 0,
+      "i2c_nets": [],
+      "crystals": [],
+      "cross_candidates": [
+        {
+          "rule": "FW_HW_BOOTSTRAP_BRICK",
+          "detail": "Strapping pins present in schematic: ['GPIO0', 'GPIO12', 'GPIO15', 'GPIO2', 'GPIO45', 'GPIO46']"
+        }
+      ]
+    },
+    {
+      "repo_dir": "RetroLoft__thehulk",
+      "remote_url": "https://github.com/RetroLoft/thehulk.git",
+      "commit_sha": "32cc015fad64dffc8f01f8ed1349b60d56ba66db",
+      "license": "GPL-3.0",
+      "mcu_family": "ESP32",
+      "mcus_detected": [
+        "ESP32",
+        "ESP32-S3-DEVKITC",
+        "ESP32-S3-DEVKITC-",
+        "ESP32-S3-DEVKITC-1",
+        "ESP32-S3-DEVKITC-OTRONIC",
+        "ESP32-S3-DEVKITC-SIMPLE",
+        "ESP32-S3-N16R8-DEVKITC-16MB-FLASH-EN-8MB-PSRAM",
+        "ESP32-S3-WROOM-",
+        "ESP32-S3-WROOM-1",
+        "ESP32-S3-WROOM-1-N16R8"
+      ],
+      "sch_count": 3,
+      "pcb_count": 3,
+      "bom_csv_count": 4,
+      "ioc_count": 0,
+      "dts_count": 0,
+      "sdkconfig_count": 1,
+      "fw_code_count": 61,
+      "fw_types": [
+        "espidf_sdkconfig",
+        "espidf_cmake",
+        "c_cpp"
+      ],
+      "has_sheet_hierarchy": false,
+      "has_hierarchical_label": false,
+      "has_global_label": true,
+      "has_extends": false,
+      "sch_dnp_markers": 6,
+      "sch_in_bom_no": 2,
+      "sch_lcsc_props": 162,
+      "sch_mpn_props": 10,
+      "sch_rating_props": 0,
+      "pcb_dnp_markers": 6,
+      "pcb_exclude_bom": 2,
+      "pcb_lcsc_props": 6,
+      "pcb_mpn_props": 7,
+      "bom_dnp_rows": 0,
+      "bom_lcsc_rows": 117,
+      "i2c_nets": [
+        "SCLK"
+      ],
+      "crystals": [],
+      "cross_candidates": [
+        {
+          "rule": "FW_HW_BOOTSTRAP_BRICK",
+          "detail": "Strapping pins present in schematic: ['GPIO0', 'GPIO12', 'GPIO15', 'GPIO2', 'GPIO45', 'GPIO46']"
+        },
+        {
+          "rule": "FW_HW_DOUBLE_NO_PULLUP / FW_HW_I2C_ADDR_DRIFT",
+          "detail": "I2C nets detected in schematic: ['SCLK']"
+        }
+      ]
+    },
+    {
+      "repo_dir": "TheRealBluesun__keeb4x4",
+      "remote_url": "https://github.com/TheRealBluesun/keeb4x4.git",
+      "commit_sha": "948d0f925a17b0533aff062ba8e7d790b6d09674",
+      "license": "UNKNOWN",
+      "mcu_family": "STM32",
+      "mcus_detected": [
+        "STM32G431CB",
+        "STM32G431CBT6",
+        "STM32G431CBTX",
+        "STM32G4X1"
+      ],
+      "sch_count": 1,
+      "pcb_count": 1,
+      "bom_csv_count": 2,
+      "ioc_count": 0,
+      "dts_count": 0,
+      "sdkconfig_count": 0,
+      "fw_code_count": 20,
+      "fw_types": [
+        "rust_embassy"
+      ],
+      "has_sheet_hierarchy": false,
+      "has_hierarchical_label": false,
+      "has_global_label": false,
+      "has_extends": false,
+      "sch_dnp_markers": 0,
+      "sch_in_bom_no": 0,
+      "sch_lcsc_props": 0,
+      "sch_mpn_props": 0,
+      "sch_rating_props": 0,
+      "pcb_dnp_markers": 0,
+      "pcb_exclude_bom": 0,
+      "pcb_lcsc_props": 0,
+      "pcb_mpn_props": 0,
+      "bom_dnp_rows": 0,
+      "bom_lcsc_rows": 20,
+      "i2c_nets": [
+        "SCL",
+        "SDA"
+      ],
+      "crystals": [],
+      "cross_candidates": [
+        {
+          "rule": "FW_HW_DOUBLE_NO_PULLUP / FW_HW_I2C_ADDR_DRIFT",
+          "detail": "I2C nets detected in schematic: ['SCL', 'SDA']"
+        }
+      ]
+    }
+  ]
+}
