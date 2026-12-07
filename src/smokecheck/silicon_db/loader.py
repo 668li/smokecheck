@@ -47,13 +47,13 @@ def normalize_mpn(value: str) -> str:
 def _esp_chip_key(normalized: str) -> Optional[str]:
     """Map a normalized ESP32 module/part name to a pack chip key."""
     for prefix, chip_key in _ESP_FAMILY_PREFIXES:
-        if normalized.startswith(prefix):
+        if normalized.startswith(prefix) or prefix in normalized:
             return chip_key
     # ESP32-C5/P5/... are real family names that are not in the pack; do not
     # silently fall back to the original ESP32.
-    if _ESP_UNKNOWN_NUMERIC_FAMILY.match(normalized):
+    if _ESP_UNKNOWN_NUMERIC_FAMILY.match(normalized) or re.search(r"ESP32[CSHP]\d", normalized):
         return None
-    if normalized == "ESP32" or _ESP_BASE_MODULE.match(normalized):
+    if normalized == "ESP32" or _ESP_BASE_MODULE.match(normalized) or "ESP32" in normalized:
         return "esp32"
     return None
 
