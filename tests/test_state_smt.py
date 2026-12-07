@@ -145,18 +145,20 @@ class Z3BackendTests(unittest.TestCase):
             _contention_board(), _contention_fw(), backend='auto')
         self.assertEqual(backend, 'z3')
 
-    @unittest.skipIf(HAVE_Z3, 'z3-solver installed; missing-backend path not applicable')
     def test_explicit_z3_without_install_raises_with_hint(self):
-        with self.assertRaises(InputError) as caught:
-            solve_4state_contracts(_contention_board(), _contention_fw(),
-                                   backend='z3')
-        self.assertIn('pip install smokecheck[smt]', str(caught.exception))
+        from unittest.mock import patch
+        with patch.dict(sys.modules, {'z3': None}):
+            with self.assertRaises(InputError) as caught:
+                solve_4state_contracts(_contention_board(), _contention_fw(),
+                                       backend='z3')
+            self.assertIn('pip install smokecheck[smt]', str(caught.exception))
 
-    @unittest.skipIf(HAVE_Z3, 'z3-solver installed; fallback path not applicable')
     def test_auto_falls_back_to_builtin(self):
-        _findings, backend = solve_4state_contracts(
-            _contention_board(), _contention_fw(), backend='auto')
-        self.assertEqual(backend, 'builtin')
+        from unittest.mock import patch
+        with patch.dict(sys.modules, {'z3': None}):
+            _findings, backend = solve_4state_contracts(
+                _contention_board(), _contention_fw(), backend='auto')
+            self.assertEqual(backend, 'builtin')
 
 
 # ---------------------------------------------------------------- end to end

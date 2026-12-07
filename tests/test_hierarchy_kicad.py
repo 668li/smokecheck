@@ -221,6 +221,35 @@ class HierarchyKicadTests(TmpMixin, unittest.TestCase):
         design = kicad_to_design(sch)
         self.assertIn('+5V', design['rails'])
 
+    def test_pcb_footprint_meta_dnp_overrides_schematic(self) -> None:
+        from smokecheck.parsers.kicad_pcb import PcbFootprintMeta
+        sch = self.write(
+            'b.kicad_sch',
+            '''(kicad_sch (version 20240108) (generator eeschema)
+  (lib_symbols
+    (symbol "power:+5V" (power) (symbol "+5V_0_1" (pin power_in line (at 0 0 90) (length 0) (name "+5V" (effects (font (size 1 1)))) (number "1" (effects (font (size 1 1)))))))
+    (symbol "Device:R" (symbol "R_0_1" (pin passive line (at 0 2.54 270) (length 1.27) (name "~" (effects (font (size 1 1)))) (number "1" (effects (font (size 1 1))))) (pin passive line (at 0 -2.54 90) (length 1.27) (name "~" (effects (font (size 1 1)))) (number "2" (effects (font (size 1 1)))))))
+    (symbol "MCU_ST_STM32F4:STM32F405RGTx" (symbol "STM32F405RGTx_1_1" (pin bidirectional line (at 0 0 0) (length 2.54) (name "PB6" (effects (font (size 1 1)))) (number "58" (effects (font (size 1 1)))))))
+  )
+  (symbol (lib_id "MCU_ST_STM32F4:STM32F405RGTx") (at 0 0 0) (unit 1) (property "Reference" "U1") (property "Value" "STM32F405RGT6"))
+  (wire (pts (xy 0 0) (xy 10 0)))
+  (symbol (lib_id "Device:R") (at 10 -2.54 0) (unit 1) (property "Reference" "R1") (property "Value" "4k7"))
+  (symbol (lib_id "power:+5V") (at 10 -5.08 0) (unit 1) (property "Reference" "#PWR01") (property "Value" "+5V"))
+)''',
+        )
+        pcb_meta = {
+            'R1': PcbFootprintMeta(
+                reference='R1', value='4k7', footprint='R_0603',
+                is_dnp=True, dnp_source='pcb_attr_dnp', lcsc='C23162',
+                mpn='RC0603', rating='50V', exclude_from_bom=True,
+            )
+        }
+        board = extract_board_ir(sch, pcb_meta=pcb_meta)
+        r1 = next(c for c in board.components if c.ref == 'R1')
+        self.assertTrue(r1.is_dnp)
+        self.assertEqual(r1.lcsc, 'C23162')
+        self.assertIsNone(board.mcus[0].pin_contexts['PB6'].ext_pullup_ref)
+
     def test_cycle_and_missing_sheet_guard(self) -> None:
         a = self.write(
             'a.kicad_sch',

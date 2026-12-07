@@ -66,6 +66,20 @@ def _build_parser() -> argparse.ArgumentParser:
 
     demo = sub.add_parser('demo', help='run the bundled examples')
     demo.add_argument('--json', action='store_true', help='machine-readable JSON output')
+
+    cov = sub.add_parser('coverify', help='cross-layer KiCad schematic + firmware electrical verification')
+    cov.add_argument('design', help='path to root .kicad_sch file')
+    cov.add_argument('--fw', required=True, help='path to firmware file or project dir (.ioc, .dts, ESP-IDF)')
+    cov.add_argument('--pcb', default=None, help='optional explicit .kicad_pcb path')
+    cov.add_argument('--bom', default=None, help='optional explicit BOM CSV path')
+    cov.add_argument('--mcu', default=None, help='override MCU part number in SiliconDB')
+    cov.add_argument('--params', default=None, help='optional params JSON sidecar')
+    cov.add_argument('--smt', action='store_true', help='enable 4-state (Reset/Boot/Active/Sleep) SMT solver')
+    cov.add_argument('--smt-backend', default='auto', choices=('auto', 'z3', 'builtin'),
+                     help='SMT solver backend (default: auto)')
+    cov.add_argument('--strict', action='store_true', help='treat WARN as failure (exit 1)')
+    cov.add_argument('--json', action='store_true', help='machine-readable JSON output')
+    cov.add_argument('--html', default=None, help='write interactive dual-column HTML report to path')
     return parser
 
 
@@ -217,6 +231,59 @@ def _cmd_demo(args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
+def format_coverify(path: Any, res: Any) -> str:
+    lines = [f'SmokeCheck coverify: {path} (smt={res.smt_backend})']
+    if not res.findings:
+        lines.append('  no cross-layer findings')
+    for f in res.findings:
+        lines.append(f'[{f.severity}] {f.rule} @ {f.component_id}.{f.pin_name} ({f.net_name})')
+        lines.append(f'    hw:  {f.hw_loc}  <->  fw: {f.fw_loc}')
+        lines.append(f'    sil: {f.silicon_fact}')
+        lines.append(f'    calc: {f.formula}')
+        lines.append(f'    fix:  {f.fix}')
+    mode = ', strict' if res.strict else ''
+    if res.incomplete:
+        lines.append(f'incomplete ({len(res.incomplete)}):')
+        for item in res.incomplete:
+            lines.append(f'  - {item.get("component_id", "MCU")}: {item.get("reason", "")}')
+    if res.notes:
+        lines.append('notes:')
+        lines.extend(f'  - {note}' for note in res.notes)
+    lines.append(f'Result: {res.status} ({res.smoke_count} SMOKE, {res.warn_count} WARN{mode})')
+    return '\n'.join(lines)
+
+
+def _cmd_coverify(args: argparse.Namespace) -> int:
+    from .verifiers import run_coverify_with_context
+    res, board, fw = run_coverify_with_context(
+        args.design,
+        args.fw,
+        pcb_path=args.pcb,
+        bom_path=args.bom,
+        mcu=args.mcu,
+        params_path=args.params,
+        smt=args.smt,
+        smt_backend=args.smt_backend,
+        strict=args.strict,
+    )
+    if args.html:
+        from .report_coverify import render_coverify_report, write_coverify_report
+        html_text = render_coverify_report(res, board=board, fw=fw, fw_path=args.fw)
+        write_coverify_report(args.html, html_text)
+    if args.json:
+        data = res.to_dict()
+        data['design'] = str(args.design)
+        data['fw'] = str(args.fw)
+        if args.html:
+            data['html'] = str(args.html)
+        print(_dump(data))
+    else:
+        print(format_coverify(args.design, res))
+        if args.html:
+            print(f'HTML report: {args.html}')
+    return res.exit_code
+
+
 def _describe(exc: BaseException) -> str:
     if isinstance(exc, OSError) and exc.strerror:
         return f'{exc.strerror}: {exc.filename}' if exc.filename else str(exc.strerror)
@@ -243,6 +310,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             return _cmd_ldo(args)
         if args.command == 'report':
             return _cmd_report(args)
+        if args.command == 'coverify':
+            return _cmd_coverify(args)
         return _cmd_demo(args)
     except (InputError, ValueError, OSError, OverflowError, RecursionError) as exc:
         msg = _describe(exc)

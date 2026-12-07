@@ -1,0 +1,13 @@
+(kicad_pcb (version 20240108) (generator pcbnew)
+  (footprint "Resistor_SMD:R_0603"
+    (property "Reference" "R1")
+    (property "Value" "4k7")
+    (property "LCSC" "C23162")
+    (attr smd)
+  )
+  (footprint "Resistor_SMD:R_0603"
+    (property "Reference" "R2")
+    (property "Value" "4k7")
+    (attr smd dnp)
+  )
+)

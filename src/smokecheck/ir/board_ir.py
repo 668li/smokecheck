@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, is_dataclass, replace
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -254,6 +254,14 @@ def _components_from_schematic(sch: Schematic) -> List[ComponentIR]:
 
 # ---------------------------------------------------------------- enrichment
 
+def _as_dict(info: Any) -> Optional[Dict[str, Any]]:
+    if isinstance(info, dict):
+        return info
+    if is_dataclass(info) and not isinstance(info, type):
+        return asdict(info)
+    return None
+
+
 def _ref_map(meta: Any) -> Dict[str, Dict[str, Any]]:
     """Normalize PCB/BOM metadata to ``{ref: info}``."""
     if not isinstance(meta, dict):
@@ -264,8 +272,9 @@ def _ref_map(meta: Any) -> Dict[str, Dict[str, Any]]:
         if not isinstance(mapping, dict):
             return
         for ref, info in mapping.items():
-            if isinstance(info, dict):
-                out.setdefault(str(ref).upper(), {}).update(info)
+            d = _as_dict(info)
+            if d is not None:
+                out.setdefault(str(ref).upper(), {}).update(d)
             elif isinstance(info, str):
                 out.setdefault(str(ref).upper(), {}).setdefault('footprint', info)
 
@@ -286,12 +295,13 @@ def _ref_map(meta: Any) -> Dict[str, Dict[str, Any]]:
                      if key not in ('refs', 'references', 'ref')}
             for ref in refs:
                 out.setdefault(str(ref).upper(), {}).update(entry)
-    # A direct ``{ref: {...}}`` mapping is also accepted.
+    # A direct ``{ref: {...}}`` or ``{ref: PcbFootprintMeta}`` mapping is also accepted.
     for ref, info in meta.items():
         if ref in ('components', 'footprints', 'parts', 'lines', 'bom_lines'):
             continue
-        if isinstance(info, dict):
-            out.setdefault(str(ref).upper(), {}).update(info)
+        d = _as_dict(info)
+        if d is not None:
+            out.setdefault(str(ref).upper(), {}).update(d)
         elif isinstance(info, str):
             out.setdefault(str(ref).upper(), {}).setdefault('footprint', info)
     return out
@@ -343,6 +353,13 @@ def enrich_board_ir_with_pcb_bom(
             updates['lcsc'] = str(lcsc)
         if rating is not None:
             updates['rating'] = rating
+        pcb_dnp = bool(pcb.get('is_dnp') or pcb.get('dnp'))
+        bom_dnp = bool(bom.get('is_dnp') or bom.get('dnp'))
+        if not component.is_dnp and (pcb_dnp or bom_dnp):
+            updates['is_dnp'] = True
+            updates['dnp_source'] = (
+                bom.get('dnp_source') if bom_dnp else pcb.get('dnp_source')
+            ) or ('bom_dnp' if bom_dnp else 'pcb_dnp')
         enriched.append(replace(component, **updates) if updates else component)
     return enriched
 

@@ -25,7 +25,7 @@ from ..silicon_db import get_silicon_db, lookup_chip
 from .cross_rules import run_cross_rules
 from .state_smt import solve_4state_contracts
 
-__all__ = ['run_cross_rules', 'solve_4state_contracts', 'run_coverify']
+__all__ = ['run_cross_rules', 'solve_4state_contracts', 'run_coverify', 'run_coverify_with_context']
 
 
 def _load_params(params_path: Any) -> Optional[Dict[str, Any]]:
@@ -64,18 +64,12 @@ def _dedup_key(finding: Any) -> tuple:
     return (finding.rule, finding.pin_name, finding.net_name)
 
 
-def run_coverify(sch_path: Any, fw_path: Any, *, pcb_path: Any = None,
-                 bom_path: Any = None, mcu: Optional[str] = None,
-                 params_path: Any = None, smt: bool = False,
-                 smt_backend: str = 'auto', strict: bool = False) -> CoVerifyResult:
-    """Run end-to-end hardware / firmware / silicon co-verification.
-
-    ``pcb_path`` / ``bom_path`` are auto-discovered next to the schematic when
-    not supplied.  ``mcu`` overrides the silicon spec; otherwise each MCU's
-    own :class:`SiliconChipSpec` (or the firmware target) is used.  With
-    ``smt=True`` the 4-state contract solver runs and enriches the matching
-    findings with concrete state assignments.
-    """
+def run_coverify_with_context(
+        sch_path: Any, fw_path: Any, *, pcb_path: Any = None,
+        bom_path: Any = None, mcu: Optional[str] = None,
+        params_path: Any = None, smt: bool = False,
+        smt_backend: str = 'auto', strict: bool = False) -> tuple[CoVerifyResult, Any, Any]:
+    """Run end-to-end co-verification and return ``(result, board_ir, fw_ir)``."""
     sch = Path(sch_path)
     if not sch.exists():
         raise InputError(f'{sch}: schematic path not found')
@@ -127,4 +121,30 @@ def run_coverify(sch_path: Any, fw_path: Any, *, pcb_path: Any = None,
             by_key[key] = len(result.findings)
             result.findings.append(finding)
 
+    return result, board, fw
+
+
+def run_coverify(sch_path: Any, fw_path: Any, *, pcb_path: Any = None,
+                 bom_path: Any = None, mcu: Optional[str] = None,
+                 params_path: Any = None, smt: bool = False,
+                 smt_backend: str = 'auto', strict: bool = False) -> CoVerifyResult:
+    """Run end-to-end hardware / firmware / silicon co-verification.
+
+    ``pcb_path`` / ``bom_path`` are auto-discovered next to the schematic when
+    not supplied.  ``mcu`` overrides the silicon spec; otherwise each MCU's
+    own :class:`SiliconChipSpec` (or the firmware target) is used.  With
+    ``smt=True`` the 4-state contract solver runs and enriches the matching
+    findings with concrete state assignments.
+    """
+    result, _board, _fw = run_coverify_with_context(
+        sch_path,
+        fw_path,
+        pcb_path=pcb_path,
+        bom_path=bom_path,
+        mcu=mcu,
+        params_path=params_path,
+        smt=smt,
+        smt_backend=smt_backend,
+        strict=strict,
+    )
     return result
