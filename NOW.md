@@ -1,6 +1,6 @@
 # NOW.md — `SmokeCheck` (GenHacks 2026 & LDO Spec Verifier)
 
-> 更新时间：2026-12-06 | 仓库：`https://github.com/668li/smokecheck`（当前 HEAD：`65ffb4b`，`master`） | 上游规划：内部选题台账（未公开）
+> 更新时间：2026-12-07 | 仓库：`https://github.com/668li/smokecheck`（当前 HEAD：`d2141d6`，`master`） | 上游规划：内部选题台账（未公开）
 
 ## 1. 当前状态与双目标
 - **当前阶段**：**W2 已完成并完成独立总控验收与缺陷收口（2026-12-06）**：清理公开泄露分支与 10 个残留 worktree、重绑本地 `pip install -e D:\smokecheck`、修复 3 项 `kicad_parser.py` 缺陷与 HTML 节点高亮、补齐 `.github/workflows/ci.yml` 与回归单测（`145/145 OK`）。下一步进入 **W3 收口（YouTube 演示视频 + Devpost 提交）**。
@@ -24,4 +24,4 @@
   - 如实未达：LDO 可审计 0/21（缺手册三参数）、电容耐压实际检查 0/741（图上无耐压）；「优化 100 倍」未达到。
   - 验收补修（2026-12-06）：修复 `_collect_i2c` 仅 SCL 上拉被丢弃、`params.rails` 未合并、`_ldo_voltage_from_value` 误读型号后缀及 HTML `node-smoke` 高亮；新增 `.github/workflows/ci.yml`，单测扩至 `145/145 OK`；已删远端泄露分支 `668li/feat-integrate-innovation-folder`。
   - 许可证：MIT（`LICENSE`，2026-12-05）。
-- **W3 (`12-18 ~ 12-25`)**：1000-Star 级英文 `README.md` + 30 秒 GIF + ≤2 分钟英文 Demo 视频上 YouTube + `12-25` 提前交卷 Devpost + V2EX/Reddit/HN 试水。
+- **W3 (`12-18 ~ 12-25`) [进行中 · 2026-12-07]**：已完成解析器低风险补丁（`parse_voltage_rating()` 支持 `25VDC`/`1kV`/`275VAC` 及自定义 `Rating`/`Voltage` 属性，单测扩至 `147/147 OK`、`STDLIB_ONLY_OK: True`）、真实渲染 GIF/截图（`docs/assets/smokecheck-demo.gif`、`docs/assets/report-demo.png`）、英文 `README.md` 徽章与 `v1.0` 跨层路线图更新，以及桌面交卷包 `D:\Hub\OneDrive\Desktop\SmokeCheck-GenHacks-W3-Submission-Kit.md`；仅剩推送远端、录 ≤2 分钟英文 YouTube Demo 与 `12-25` 前提交 Devpost + 社区试水。
