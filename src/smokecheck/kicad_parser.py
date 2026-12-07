@@ -195,6 +195,15 @@ class Symbol:
     unit: int = 1
     properties: Dict[str, str] = field(default_factory=dict)
     pins: List[Pin] = field(default_factory=list)
+    # Provenance: '/' for the root sheet, '/SubSheet/...' for nested pages.
+    sheet_path: str = '/'
+    # Populated from (dnp yes), (in_bom no), a DNP property, or a DNP/DNI/NM
+    # token in Value/Footprint.  ``dnp_source`` names the evidence found.
+    is_dnp: bool = False
+    dnp_source: Optional[str] = None
+    # (path, reference) pairs from a KiCad 7+ (instances ...) block.  Used to
+    # resolve per-sheet-instance reference designators for reused child sheets.
+    instances: List[Tuple[str, str]] = field(default_factory=list)
 
 
 @dataclass
@@ -211,6 +220,9 @@ class Label:
     x: float
     y: float
     kind: str  # 'label' | 'global_label' | 'hierarchical_label'
+    # Final net name after hierarchical scoping.  ``None`` for a single flat
+    # sheet, where ``text`` is already the net name.
+    net: Optional[str] = None
 
 
 @dataclass
@@ -223,6 +235,11 @@ class Schematic:
     labels: List[Label]
     junctions: List[Tuple[float, float]]
     power_nets: Dict[str, float]
+    # Multi-page awareness.  Single-sheet callers keep the defaults.
+    sheet_count: int = 1
+    hierarchy_notes: List[str] = field(default_factory=list)
+    sheets: List[Any] = field(default_factory=list)
+    is_hierarchical: bool = False
 
     @property
     def components(self) -> List[Symbol]:
@@ -353,8 +370,266 @@ def _power_voltage(name: str) -> Optional[float]:
     return None
 
 
-def load_schematic(path: Any) -> Schematic:
-    '''Load a `.kicad_sch` file and return the extracted schematic model.'''
+# ---------------------------------------------------------------- sheet blocks
+
+@dataclass
+class SheetPin:
+    '''A hierarchical pin declared on a ``(sheet ...)`` block.'''
+    name: str
+    direction: str
+    x: float
+    y: float
+    angle: float = 0.0
+
+
+@dataclass
+class SheetBlock:
+    '''One ``(sheet ...)`` instance in a parent schematic.'''
+    name: str
+    filename: str
+    uuid: str
+    x: float
+    y: float
+    pins: List[SheetPin] = field(default_factory=list)
+
+
+@dataclass
+class ParsedSheet:
+    '''Everything one ``.kicad_sch`` file contains, before net assignment.'''
+    path: Path
+    version: Optional[str]
+    generator: Optional[str]
+    uuid: Optional[str]
+    symbols: List[Symbol]
+    wires: List[Wire]
+    labels: List[Label]
+    junctions: List[Tuple[float, float]]
+    power_nets: Dict[str, float]
+    sheets: List[SheetBlock]
+    has_bus: bool
+    notes: List[str]
+
+
+# DNP/DNI/NM as standalone tokens (not the NM in NMOS or a part number run).
+_DNP_TOKEN_RE = re.compile(r'(?<![A-Za-z0-9])(?:DNP|DNI|NM)(?![A-Za-z0-9])', re.IGNORECASE)
+_DNP_TRUE = {'1', 'yes', 'true', 'y', 'dnp', 'dni'}
+
+
+def _detect_dnp(node: Sequence[Any], properties: Dict[str, str],
+                value: str, footprint: str) -> Tuple[bool, Optional[str]]:
+    '''Return ``(is_dnp, source)`` using the evidence a schematic carries.'''
+    dnp_node = _first(node, 'dnp')
+    if dnp_node is not None:
+        # ``(dnp yes)`` always means DNP; a bare ``(dnp)`` is treated the same.
+        if len(dnp_node) < 2 or isinstance(dnp_node[1], list):
+            return True, 'dnp'
+        if str(dnp_node[1]).strip().lower() in _DNP_TRUE:
+            return True, 'dnp'
+    for key, prop_value in properties.items():
+        if re.sub(r'[^a-z]', '', key.lower()) == 'dnp':
+            if str(prop_value).strip().lower() in _DNP_TRUE:
+                return True, 'property'
+    in_bom = _atom(node, 'in_bom')
+    if in_bom is not None and in_bom.strip().lower() == 'no':
+        return True, 'in_bom'
+    if value and _DNP_TOKEN_RE.search(value):
+        return True, 'value'
+    if footprint and _DNP_TOKEN_RE.search(footprint):
+        return True, 'footprint'
+    return False, None
+
+
+def _symbol_instances(node: Sequence[Any]) -> List[Tuple[str, str]]:
+    '''Extract (instance path, reference) pairs from ``(instances ...)``.'''
+    entries: List[Tuple[str, str]] = []
+    inst_node = _first(node, 'instances')
+    if inst_node is None:
+        return entries
+    for project in _children(inst_node, 'project'):
+        for path_node in _children(project, 'path'):
+            if len(path_node) < 2 or not isinstance(path_node[1], str):
+                continue
+            reference = _atom(path_node, 'reference')
+            if reference is None:
+                continue
+            entries.append((path_node[1], reference))
+    return entries
+
+
+def _lib_symbol_properties(lib_symbol: Optional[Sequence[Any]]) -> Dict[str, str]:
+    props: Dict[str, str] = {}
+    if lib_symbol is None:
+        return props
+    for prop in _children(lib_symbol, 'property'):
+        if len(prop) > 2 and isinstance(prop[1], str) and isinstance(prop[2], str):
+            props[prop[1]] = prop[2]
+    return props
+
+
+def _sub_symbol_key(name: str) -> str:
+    match = re.search(r'_(\d+)_(\d+)$', name)
+    return f'{match.group(1)}_{match.group(2)}' if match else name
+
+
+def _find_lib_symbol(name: str, lib_symbols: Dict[str, Sequence[Any]]) -> Optional[str]:
+    if name in lib_symbols:
+        return name
+    # ``(extends "LM2904")`` names the parent without its library prefix.
+    short = name.split(':', 1)[-1].lower()
+    matches = [key for key in lib_symbols if key.split(':', 1)[-1].lower() == short]
+    if len(matches) == 1:
+        return matches[0]
+    if matches:
+        return sorted(matches)[0]
+    # Same-library preference: Lib:Child extends Parent -> Lib:Parent.
+    if ':' in name:
+        library = name.split(':', 1)[0]
+        candidate = f'{library}:{name.split(":", 1)[1]}'
+        if candidate in lib_symbols:
+            return candidate
+    return None
+
+
+def _merge_sub_symbol(parent: Sequence[Any], child: Sequence[Any]) -> List[Any]:
+    '''Merge one parent/child sub-symbol, with child pins overriding by number.'''
+    merged: List[Any] = [child[0]]
+    parent_pins: Dict[str, List[Any]] = {}
+    child_pins: Dict[str, List[Any]] = {}
+    for item in parent[1:]:
+        if isinstance(item, list) and item and item[0] == 'pin':
+            parent_pins[_atom(item, 'number', '') or ''] = item
+        else:
+            merged.append(item)
+    for item in child[1:]:
+        if isinstance(item, list) and item and item[0] == 'pin':
+            child_pins[_atom(item, 'number', '') or ''] = item
+        else:
+            merged.append(item)
+    pins = dict(parent_pins)
+    pins.update(child_pins)
+    merged.extend(pins.values())
+    return merged
+
+
+def _merge_lib_symbol(child: Sequence[Any], parent: Sequence[Any],
+                      parent_props: Dict[str, str]) -> Tuple[List[Any], Dict[str, str]]:
+    '''Merge a derived symbol over its parent's sub-symbols and properties.'''
+    child_props = _lib_symbol_properties(child)
+    props = dict(parent_props)
+    props.update(child_props)
+    prop_nodes: Dict[str, List[Any]] = {}
+    for source in (parent, child):
+        for prop in _children(source, 'property'):
+            if len(prop) > 2 and isinstance(prop[1], str):
+                prop_nodes[prop[1]] = prop
+    attrs: Dict[str, List[Any]] = {}
+    parent_subs: Dict[str, List[Any]] = {}
+    child_subs: Dict[str, List[Any]] = {}
+    for source, target in ((parent, parent_subs), (child, child_subs)):
+        for item in source[1:]:
+            if not isinstance(item, list) or not item:
+                continue
+            tag = item[0]
+            if tag in ('property', 'extends'):
+                continue
+            if tag == 'symbol' and len(item) > 1 and isinstance(item[1], str):
+                target[_sub_symbol_key(item[1])] = item
+            else:
+                attrs[tag] = item
+    subs: Dict[str, List[Any]] = dict(parent_subs)
+    for key, child_sub in child_subs.items():
+        if key in parent_subs:
+            subs[key] = _merge_sub_symbol(parent_subs[key], child_sub)
+        else:
+            subs[key] = child_sub
+    merged: List[Any] = [child[0]]
+    merged.extend(attrs.values())
+    merged.extend(prop_nodes.values())
+    merged.extend(subs.values())
+    return merged, props
+
+
+def _resolve_lib_symbols(lib_symbols: Dict[str, Sequence[Any]],
+                         notes: List[str]) -> Dict[str, Tuple[List[Any], Dict[str, str]]]:
+    '''Resolve ``(extends "Parent")`` chains into self-contained symbols.'''
+    cache: Dict[str, Tuple[List[Any], Dict[str, str]]] = {}
+
+    def resolve(name: str, stack: Tuple[str, ...]) -> Optional[Tuple[List[Any], Dict[str, str]]]:
+        if name in cache:
+            return cache[name]
+        key = _find_lib_symbol(name, lib_symbols)
+        node = lib_symbols.get(key) if key is not None else None
+        if node is None:
+            return None
+        assert key is not None
+        if key in stack:
+            notes.append(f'UNSUPPORTED_EXTENDS: cycle in extends chain at {key!r}; parent ignored')
+            result = (list(node), _lib_symbol_properties(node))
+            cache[key] = result
+            return result
+        extends = _atom(node, 'extends')
+        if extends is None:
+            result = (list(node), _lib_symbol_properties(node))
+            cache[key] = result
+            return result
+        parent = resolve(extends, stack + (key,))
+        if parent is None:
+            notes.append(f'UNSUPPORTED_EXTENDS: {key!r} extends unknown symbol {extends!r}; parent ignored')
+            result = (list(node), _lib_symbol_properties(node))
+            cache[key] = result
+            return result
+        parent_node, parent_props = parent
+        merged, props = _merge_lib_symbol(node, parent_node, parent_props)
+        result = (merged, props)
+        cache[key] = result
+        return result
+
+    out: Dict[str, Tuple[List[Any], Dict[str, str]]] = {}
+    for name in lib_symbols:
+        resolved = resolve(name, ())
+        if resolved is not None:
+            out[name] = resolved
+    return out
+
+
+def _parse_sheet_blocks(root: Sequence[Any]) -> List[SheetBlock]:
+    blocks: List[SheetBlock] = []
+    for node in _children(root, 'sheet'):
+        properties: Dict[str, str] = {}
+        for prop in _children(node, 'property'):
+            if len(prop) > 2 and isinstance(prop[1], str) and isinstance(prop[2], str):
+                properties[re.sub(r'[^a-z]', '', prop[1].lower())] = prop[2]
+        name = properties.get('sheetname', '')
+        filename = properties.get('sheetfile', '')
+        at = _first(node, 'at')
+        x = _num_at(at, 1, 0.0) or 0.0
+        y = _num_at(at, 2, 0.0) or 0.0
+        pins: List[SheetPin] = []
+        for pin_node in _children(node, 'pin'):
+            if len(pin_node) < 2 or not isinstance(pin_node[1], str):
+                continue
+            direction = pin_node[2] if len(pin_node) > 2 and isinstance(pin_node[2], str) else ''
+            pin_at = _first(pin_node, 'at')
+            pins.append(SheetPin(
+                pin_node[1],
+                direction,
+                _num_at(pin_at, 1, 0.0) or 0.0,
+                _num_at(pin_at, 2, 0.0) or 0.0,
+                _num_at(pin_at, 3, 0.0) or 0.0,
+            ))
+        blocks.append(SheetBlock(
+            name=name,
+            filename=filename,
+            uuid=_atom(node, 'uuid') or '',
+            x=x,
+            y=y,
+            pins=pins,
+        ))
+    return blocks
+
+
+def _parse_sheet_file(path: Any) -> ParsedSheet:
+    '''Parse one ``.kicad_sch`` file into a :class:`ParsedSheet`.'''
     p = Path(path)
     try:
         text = p.read_text(encoding='utf-8')
@@ -377,12 +652,14 @@ def load_schematic(path: Any) -> Schematic:
         got = repr(root[0]) if isinstance(root[0], str) else f'<{type(root[0]).__name__}>'
         raise KicadParseError(f'{p}: expected a kicad_sch root, got {got}')
 
+    notes: List[str] = []
     lib_symbols: Dict[str, Sequence[Any]] = {}
     lib_block = _first(root, 'lib_symbols')
     if lib_block is not None:
         for sym in _children(lib_block, 'symbol'):
             if len(sym) > 1 and isinstance(sym[1], str):
                 lib_symbols[sym[1]] = sym
+    resolved_lib = _resolve_lib_symbols(lib_symbols, notes)
 
     symbols: List[Symbol] = []
     power_nets: Dict[str, float] = {}
@@ -407,12 +684,29 @@ def load_schematic(path: Any) -> Schematic:
         reference = properties.get('Reference', '')
         value = properties.get('Value', '')
         footprint = properties.get('Footprint', '')
+        lib_entry = resolved_lib.get(lib_id)
+        lib_node: Optional[Sequence[Any]] = None
+        lib_props: Dict[str, str] = {}
+        if lib_entry is not None:
+            lib_node, lib_props = lib_entry
+        else:
+            # Tolerate a symbol only reachable through a suffix match.
+            key = _find_lib_symbol(lib_id, lib_symbols)
+            if key is not None and key in resolved_lib:
+                lib_node, lib_props = resolved_lib[key]
+        if not value and lib_props:
+            value = lib_props.get('Value', '')
+        if not footprint and lib_props:
+            footprint = lib_props.get('Footprint', '')
         pins: List[Pin] = []
-        for number, name, ptype, px, py in _lib_pins(lib_symbols.get(lib_id, []), unit):
-            dx, dy = _transform(px, py, angle, mirror)
-            pins.append(Pin(number, name, ptype, round(x + dx, 4), round(y + dy, 4)))
+        if lib_node:
+            for number, name, ptype, px, py in _lib_pins(lib_node, unit):
+                dx, dy = _transform(px, py, angle, mirror)
+                pins.append(Pin(number, name, ptype, round(x + dx, 4), round(y + dy, 4)))
+        is_dnp, dnp_source = _detect_dnp(node, properties, value, footprint)
         symbol = Symbol(lib_id, reference, value, footprint, x, y, angle, mirror,
-                        unit, properties, pins)
+                        unit, properties, pins, '/', is_dnp, dnp_source,
+                        _symbol_instances(node))
         symbols.append(symbol)
         if _is_power_symbol(symbol):
             voltage = _power_voltage(value or lib_id.split(':', 1)[-1])
@@ -457,9 +751,54 @@ def load_schematic(path: Any) -> Schematic:
 
     version = _atom(root, 'version')
     generator = _atom(root, 'generator')
-    sch = Schematic(p, version, generator, symbols, wires, labels, junctions, power_nets)
+    uuid = _atom(root, 'uuid')
+    has_bus = bool(_children(root, 'bus') or _children(root, 'bus_entry'))
+    return ParsedSheet(
+        path=p,
+        version=version,
+        generator=generator,
+        uuid=uuid,
+        symbols=symbols,
+        wires=wires,
+        labels=labels,
+        junctions=junctions,
+        power_nets=power_nets,
+        sheets=_parse_sheet_blocks(root),
+        has_bus=has_bus,
+        notes=notes,
+    )
+
+
+def _build_flat_schematic(parsed: ParsedSheet) -> Schematic:
+    sch = Schematic(
+        parsed.path,
+        parsed.version,
+        parsed.generator,
+        parsed.symbols,
+        parsed.wires,
+        parsed.labels,
+        parsed.junctions,
+        parsed.power_nets,
+        hierarchy_notes=list(parsed.notes),
+    )
     _assign_nets(sch)
     return sch
+
+
+def load_schematic(path: Any) -> Schematic:
+    '''Load a `.kicad_sch` file and return the extracted schematic model.
+
+    When the file contains ``(sheet ...)`` blocks the whole hierarchy is
+    loaded: each child file is parsed relative to its parent, child reference
+    designators are resolved per sheet instance, and nets are merged with
+    KiCad's scoping rules.  Flat single-sheet files take the exact same path
+    as before.
+    '''
+    parsed = _parse_sheet_file(path)
+    if parsed.sheets:
+        from .parsers.kicad_sch import build_hierarchical_schematic
+        return build_hierarchical_schematic(parsed, _parse_sheet_file)
+    return _build_flat_schematic(parsed)
 
 
 # ---------------------------------------------------------------- connectivity
@@ -795,6 +1134,8 @@ def _ldo_voltage_from_value(value: str) -> Optional[float]:
 def _resistor_between(sch: Schematic, net_a: str, net_b: str) -> List[Tuple[str, float]]:
     out: List[Tuple[str, float]] = []
     for sym in sch.components:
+        if sym.is_dnp:
+            continue
         if not sym.reference.upper().startswith('R'):
             continue
         nets = [p.net for p in sym.pins]
@@ -811,6 +1152,8 @@ def _resistor_between(sch: Schematic, net_a: str, net_b: str) -> List[Tuple[str,
 def _resistor_to_ground(sch: Schematic, net: str, ground_names: Sequence[str]) -> List[Tuple[str, float]]:
     out: List[Tuple[str, float]] = []
     for sym in sch.components:
+        if sym.is_dnp:
+            continue
         if not sym.reference.upper().startswith('R'):
             continue
         nets = [p.net for p in sym.pins]
@@ -837,12 +1180,14 @@ def _collect_rails(sch: Schematic, notes: List[str]) -> Dict[str, float]:
             notes.append(f'power net {name!r} has no recognisable voltage; add it to rails manually')
     # Local/global labels are often the only source of a rail name on a
     # hierarchical or hand-written sheet (for example a label ``3V3``).
+    # ``label.net`` carries the hierarchy-resolved net name when one exists.
     for label in sch.labels:
-        if label.text in rails:
+        net_name = label.net or label.text
+        if net_name in rails:
             continue
         voltage = _power_voltage(label.text)
         if voltage is not None and voltage > 0:
-            rails[label.text] = voltage
+            rails[net_name] = voltage
     return rails
 
 
@@ -885,6 +1230,8 @@ def _collect_ldos(sch: Schematic, rails: Dict[str, float], params: Dict[str, Any
     blocked: List[Dict[str, Any]] = []
     ldo_params = _params_section(params, 'ldo_params')
     for sym in sch.components:
+        if sym.is_dnp:
+            continue
         if not _looks_like_ldo(sym):
             continue
         in_net = _pin_net(sym, ('IN', 'VIN', 'V_IN', 'VI', 'VDD_IN'))
@@ -944,6 +1291,8 @@ def _collect_capacitors(sch: Schematic, rails: Dict[str, float], params: Dict[st
     cap_params = _params_section(params, 'capacitor_params')
     ground_names = [n for n in sch.power_nets if n.upper().startswith('GND')]
     for sym in sch.components:
+        if sym.is_dnp:
+            continue
         if not sym.reference.upper().startswith('C') or len(sym.pins) < 2:
             continue
         where = f'params.capacitor_params.{sym.reference}'
@@ -999,7 +1348,7 @@ def _collect_i2c(sch: Schematic, rails: Dict[str, float], params: Dict[str, Any]
             root = label.text
             prefix = re.sub(r'(SDA|SCL)\d*$', '', upper)
             line = 'SDA' if 'SDA' in upper else 'SCL'
-            named_lines.setdefault(prefix, {})[line] = label.text
+            named_lines.setdefault(prefix, {})[line] = label.net or label.text
     bus_params = _params_section(params, 'i2c_params')
     used_prefixes = set()
     for prefix, lines in sorted(named_lines.items()):
@@ -1051,6 +1400,8 @@ def _collect_usbc(sch: Schematic, params: Dict[str, Any], notes: List[str]) -> L
     ports: List[Dict[str, Any]] = []
     ground_names = [n for n in sch.power_nets if n.upper().startswith('GND')]
     for sym in sch.components:
+        if sym.is_dnp:
+            continue
         haystack = f'{sym.lib_id} {sym.value}'.upper()
         if 'USB' not in haystack and not sym.reference.upper().startswith('J'):
             continue
