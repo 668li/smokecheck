@@ -1,0 +1,112 @@
+'''Auto-detecting firmware IR loader (pure stdlib).'''
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, List, Optional
+
+from ..ir.firmware_ir import ClockConfig, FeatureFlags, FirmwareIR
+from ..physics import InputError
+from .fw_dts import parse_dts
+from .fw_espidf import parse_espidf
+from .fw_ioc import parse_ioc
+
+
+def _merge_firmware_irs(irs: List[FirmwareIR]) -> FirmwareIR:
+    if len(irs) == 1:
+        return irs[0]
+    kinds = sorted({ir.source_kind for ir in irs})
+    source_files: List[str] = []
+    pins = {}
+    buses = []
+    notes = []
+    mcu_target: Optional[str] = None
+    clock = ClockConfig()
+    features = FeatureFlags()
+
+    for ir in irs:
+        source_files.extend(ir.source_files)
+        if mcu_target is None and ir.mcu_target:
+            mcu_target = ir.mcu_target
+        for pin_name, intent in ir.pins.items():
+            if pin_name not in pins:
+                pins[pin_name] = intent
+            else:
+                cur = pins[pin_name]
+                if cur.mode == 'UNKNOWN' and intent.mode != 'UNKNOWN':
+                    cur.mode = intent.mode
+                    cur.source_loc = intent.source_loc
+                if cur.pull == 'UNKNOWN' and intent.pull != 'UNKNOWN':
+                    cur.pull = intent.pull
+                if cur.af_peripheral is None and intent.af_peripheral is not None:
+                    cur.af_peripheral = intent.af_peripheral
+                if cur.bus_name is None and intent.bus_name is not None:
+                    cur.bus_name = intent.bus_name
+        buses.extend(ir.buses)
+        if clock.hse_freq_hz is None and ir.clock.hse_freq_hz is not None:
+            clock.hse_freq_hz = ir.clock.hse_freq_hz
+            clock.source_loc = ir.clock.source_loc
+        if clock.hse_enabled is None and ir.clock.hse_enabled is not None:
+            clock.hse_enabled = ir.clock.hse_enabled
+        if features.wifi_enabled is None and ir.features.wifi_enabled is not None:
+            features.wifi_enabled = ir.features.wifi_enabled
+            features.source_loc = features.source_loc or ir.features.source_loc
+        if features.bt_enabled is None and ir.features.bt_enabled is not None:
+            features.bt_enabled = ir.features.bt_enabled
+        if features.usb_enabled is None and ir.features.usb_enabled is not None:
+            features.usb_enabled = ir.features.usb_enabled
+        if ir.features.low_power_modes:
+            features.low_power_modes = tuple(dict.fromkeys(
+                list(features.low_power_modes) + list(ir.features.low_power_modes)
+            ))
+        notes.extend(ir.notes)
+
+    return FirmwareIR(
+        source_kind='+'.join(kinds) if kinds else 'unknown',
+        source_files=tuple(dict.fromkeys(source_files)),
+        mcu_target=mcu_target,
+        pins=pins,
+        buses=buses,
+        clock=clock,
+        features=features,
+        notes=notes,
+    )
+
+
+def load_firmware(path: Any) -> FirmwareIR:
+    '''Load a single firmware file or auto-detect all supported configs in a dir.'''
+    p = Path(path)
+    if not p.exists():
+        raise InputError(f'{p}: firmware path not found')
+    if p.is_file():
+        suffix = p.suffix.lower()
+        if suffix == '.ioc':
+            return parse_ioc(p)
+        if suffix in ('.dts', '.overlay', '.dtsi'):
+            return parse_dts(p)
+        if p.name.startswith('sdkconfig') or suffix in ('.c', '.h', '.cpp', '.hpp'):
+            return parse_espidf(p)
+        raise InputError(f'{p}: unsupported firmware file type')
+
+    irs: List[FirmwareIR] = []
+    iocs = sorted(f for f in p.rglob('*.ioc') if f.is_file() and '.git' not in f.parts)
+    dtss = sorted(
+        f for f in (list(p.rglob('*.dts')) + list(p.rglob('*.overlay')))
+        if f.is_file() and '.git' not in f.parts
+    )
+    sdks = sorted(f for f in p.rglob('sdkconfig*') if f.is_file() and '.git' not in f.parts)
+    c_files = sorted(
+        f for f in p.rglob('*')
+        if f.is_file() and f.suffix.lower() in ('.c', '.h', '.cpp', '.hpp')
+        and '.git' not in f.parts and 'build' not in f.parts
+    )
+
+    for ioc in iocs:
+        irs.append(parse_ioc(ioc))
+    for dts in dtss:
+        irs.append(parse_dts(dts))
+    if sdks or (not iocs and not dtss and c_files):
+        irs.append(parse_espidf(p))
+
+    if not irs:
+        raise InputError(f'{p}: no supported firmware files (.ioc, .dts/.overlay, sdkconfig, C/H) found')
+    return _merge_firmware_irs(irs)
