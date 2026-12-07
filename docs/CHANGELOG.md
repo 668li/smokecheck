@@ -13,6 +13,8 @@ All notable changes to SmokeCheck are recorded here.
 
 ### Added
 
+- `parse_voltage_rating()` now supports `DC`/`AC` suffixes and `kV` ratings (`25VDC`, `1kV`, `2.5kV`, `275VAC`), and `_collect_capacitors()` falls back to custom `Rating`/`Voltage`/`Voltage Rating`/`v_rated` symbol properties when `Value` carries no voltage rating (`2` new unit tests; `147` total tests).
+- Self-contained demo visuals (`docs/assets/smokecheck-demo.gif`, `docs/assets/report-demo.png`) and updated `README.md` badges, HTML report walkthrough, and `v1.0` cross-layer roadmap.
 - `.github/workflows/ci.yml` cross-platform CI matrix (`ubuntu-latest`, `windows-latest`; Python `3.10`, `3.12`) and 5 regression tests (`145` total tests).
 
 ## [0.2.0] - 2026-12-04

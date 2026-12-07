@@ -245,5 +245,45 @@ class RegressionFixTests(support.TmpMixin, unittest.TestCase):
         self.assertIsNone(_ldo_voltage_from_value('SPX3819M5-L-3-3'))
 
 
+class RatingUnitAndPropertyTests(support.TmpMixin, unittest.TestCase):
+    def test_dc_ac_and_kv_suffixes(self):
+        self.assertEqual(parse_voltage_rating('10uF 25VDC'), 25.0)
+        self.assertEqual(parse_voltage_rating('1nF 1kV'), 1000.0)
+        self.assertEqual(parse_voltage_rating('2.2nF/2.5kV'), 2500.0)
+        self.assertEqual(parse_voltage_rating('100nF 275VAC'), 275.0)
+        self.assertEqual(parse_voltage_rating('1kV 1nF'), 1000.0)
+        self.assertEqual(parse_voltage_rating('10uF 25V/25VDC'), 25.0)
+        self.assertIsNone(parse_voltage_rating('10uF 25VDC/50VDC'))
+        self.assertIsNone(parse_voltage_rating('TVS5V'))
+
+    def test_capacitor_rating_property_triggers_derating_audit(self):
+        # Replace C_BULK's "10uF 6.3V" with bare Value "10uF" plus custom Rating/Voltage property.
+        base = DEMO.read_text(encoding='utf-8')
+        target = '(property "Value" "10uF 6.3V" (at 101.6 101.27 0))'
+        self.assertIn(target, base)
+
+        warn_path = self.write('cap_prop_warn.kicad_sch', base.replace(
+            target,
+            '(property "Value" "10uF" (at 101.6 101.27 0))\n\t\t(property "Rating" "16VDC" (at 101.6 101.27 0))',
+        ))
+        design_warn = load_kicad_design(warn_path, PARAMS)
+        c_bulk = next(c for c in design_warn['capacitors'] if c['id'] == 'C_BULK')
+        self.assertEqual(c_bulk['v_rated_v'], 16.0)
+        res_warn = audit_design(design_warn)
+        derate_warn = [f for f in res_warn.findings if f.component_id == 'C_BULK' and f.rule == 'CAP_DERATING_LOW']
+        self.assertEqual(len(derate_warn), 1)
+        self.assertEqual(derate_warn[0].severity, 'WARN')
+
+        smoke_path = self.write('cap_prop_smoke.kicad_sch', base.replace(
+            target,
+            '(property "Value" "10uF" (at 101.6 101.27 0))\n\t\t(property "Voltage" "6.3V" (at 101.6 101.27 0))',
+        ))
+        design_smoke = load_kicad_design(smoke_path, PARAMS)
+        res_smoke = audit_design(design_smoke)
+        derate_smoke = [f for f in res_smoke.findings if f.component_id == 'C_BULK' and f.rule == 'CAP_DERATING_LOW']
+        self.assertEqual(len(derate_smoke), 1)
+        self.assertEqual(derate_smoke[0].severity, 'SMOKE')
+
+
 if __name__ == '__main__':
     unittest.main()

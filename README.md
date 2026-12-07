@@ -1,8 +1,15 @@
 # SmokeCheck
 
+[![CI](https://github.com/668li/smokecheck/actions/workflows/ci.yml/badge.svg)](https://github.com/668li/smokecheck/actions/workflows/ci.yml)
+![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)
+![Zero Dependencies](https://img.shields.io/badge/dependencies-0%20stdlib%20only-brightgreen.svg)
+![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)
+
 **Catch the magic smoke before you order the PCB.**
 
 SmokeCheck is a zero-dependency Python linter for KiCad `.kicad_sch` schematics. It computes the power-physics numbers that KiCad ERC does not: LDO junction temperature and dropout headroom, output-capacitor ESR stability, capacitor voltage derating, I2C pull-up rise time, and USB-C CC termination. Every finding carries the formula, the substituted values, and a concrete fix; every run returns a CI-readable exit code. A second mode verifies LDO SPICE or bench-test CSV sweeps against a spec.
+
+![SmokeCheck CLI and HTML Report Demo](docs/assets/smokecheck-demo.gif)
 
 ## Why
 
@@ -85,6 +92,16 @@ Result: `FAIL (6 SMOKE, 0 WARN)` — exit code `1`. The six findings cover `MAGI
 
 `audit` and `ldo` accept `--json` for machine-readable output.
 
+## Single-file HTML report
+
+Generate a self-contained HTML report with no external CSS, JS, or CDN dependencies (optional `--spec` / `--dc-csv` / `--ac-csv` embeds an LDO compliance table):
+
+```bash
+smokecheck report examples/power-tree-demo.kicad_sch --params examples/power-tree-demo.params.json --spec examples/ldo_spec_target.json --dc-csv examples/ldo_dc_pass.csv --ac-csv examples/ldo_ac_pass.csv --out report.html
+```
+
+![SmokeCheck HTML Report](docs/assets/report-demo.png)
+
 ## Rules
 
 `smokecheck audit` emits findings with a rule code, severity (`SMOKE` or `WARN`), component or net ID, the exact formula with substituted values, and a fix.
@@ -117,7 +134,7 @@ Result: `FAIL (6 SMOKE, 0 WARN)` — exit code `1`. The six findings cover `MAGI
 
 ## Evidence
 
-These numbers were measured on a corpus of 59 real open-source boards — 90 KiCad schematics, 3,350 components — with the same measurement script before and after the parser hardening. Environment: Windows 11, Python 3.12.
+These numbers were measured on `2026-12-05` across a corpus of 59 real open-source boards — 90 KiCad schematics, 3,350 components — with the same measurement script before and after the parser hardening. Environment: Windows 11, Python 3.12.
 
 | Metric | Before | After |
 |---|---:|---:|
@@ -130,12 +147,12 @@ These numbers were measured on a corpus of 59 real open-source boards — 90 KiC
 
 The lower finding count reflects six verified false-positive fixes; no check was removed. Four I2C and two USB-C findings were manually verified as false positives (the pull-ups existed on a rail named `v33`; CC1 and CC2 each had a 5.1 kΩ pull-down). Four LDO missing-parameter findings did not disappear; their wording changed, and the same four LDOs produced four new findings with one more missing parameter after the real input-net name was recovered.
 
-The 35 findings after the change are 21 `EXTRACTION_INCOMPLETE` findings for LDOs that lack datasheet parameters, 12 `I2C_PULLUP_ERROR` findings, and 2 `USBC_CC_MISSING` findings. The full verification log is in [docs/VERIFICATION-W2.md](docs/VERIFICATION-W2.md).
+The 35 findings after the change are 21 `EXTRACTION_INCOMPLETE` findings for LDOs that lack datasheet parameters, 12 `I2C_PULLUP_ERROR` findings, and 2 `USBC_CC_MISSING` findings. The full verification log is in [docs/VERIFICATION-W2.md](docs/VERIFICATION-W2.md). Since that W2 corpus benchmark, additional regression and unit tests have brought the automated test suite to 147 passing tests (`unittest`).
 
 ## Honest limitations
 
 - **LDO audits need datasheet parameters.** In the 59-board corpus, 0 of 21 LDOs can be audited from the schematic alone: load current, dropout voltage, and thermal resistance are not in the drawing. Until they are supplied through `--params`, each such LDO produces `EXTRACTION_INCOMPLETE` and the audit exits `1` instead of passing silently.
-- **Capacitor derating needs a written voltage rating.** 0 of 741 capacitors had a rating that could actually be checked. 299 reached the derating step and stopped because the schematic did not state a rating. The parser does read ratings written in values such as `10uF 16V` or `22pF/50V`; most boards do not write them. Ratings written as `25VDC`, `1kV`, or `275VAC` are not parsed, and 19 corpus capacitors store the rating in a custom `Rating` property that the parser ignores.
+- **Capacitor derating needs a written voltage rating.** On the `2026-12-05` corpus run, 0 of 741 capacitors had a rating that could be checked (299 reached the derating step and stopped because the schematic did not state a rating). The parser reads ratings in values such as `10uF 16V`, `22pF/50V`, `25VDC`, `1kV`, and `275VAC`, and also falls back to custom symbol properties (`Rating`, `Voltage`, `Voltage Rating`, `v_rated`). Re-measuring the 59-board corpus after adding `DC`/`AC`/`kV` suffixes and `Rating` property support has not been run yet.
 - **The KiCad parser is a deliberate subset.** It reads KiCad 6/7/8/9 `.kicad_sch` files but does not follow hierarchical sheets, bus wires, or `extends` library inheritance; unusual nested symbol transforms are unverified. Each schematic is parsed standalone. See [docs/KICAD-SUBSET.md](docs/KICAD-SUBSET.md) for the supported subset and params schema.
 - **Some rail names carry no universal voltage.** `VCC`, `VIN`, `+BATT` and similar names need an explicit rail or params entry.
 - **The LDO verifier expects fixed CSV columns.** `smokecheck ldo` reads `vin`, `vout`, `iout_ma`/`iout_a`/`iout`, and optional `iq_ua` in DC files, and `freq_hz`, `gain_db`, `phase_deg`, and optional `psrr_db` in AC files. Native SPICE formats need conversion first.
@@ -158,9 +175,10 @@ smokecheck audit hardware.kicad_sch --params hardware.params.json
 
 ## Roadmap
 
-- **Part-number datasheet table.** A built-in table of common LDO part numbers (dropout voltage, `theta_JA`, ESR window, quiescent current) so those parts can be audited without hand-written params.
+- **v1.0 Cross-layer Hardware–Firmware Electrical Contract Verification.** Co-verify `.kicad_sch` netlists against firmware configurations (STM32CubeMX `.ioc`, Zephyr `.dts`, ESP-IDF, and HAL AST) and open silicon data (such as `embassy-rs/stm32-data`), catching push-pull vs. 5 V pull-up contention, sleep back-powering, double-missing I2C pull-ups, and boot-strap pin conflicts with deterministic proof witnesses.
+- **Built-in common LDO/part parameter table & `.kicad_pcb`/BOM DNP support.** Built-in reference parameters for common LDOs plus `.kicad_pcb`/BOM `LCSC`/`MPN`/`DNP` ingestion so real boards need less hand-written `--params`.
 - **GitHub Action.** A first-party action that runs `smokecheck audit` on changed `.kicad_sch` files and annotates pull requests.
-- **2027 LDO spec-verification reuse.** `ldo_spec.py` is built for the 2027 CIC / Zengyi Huichuang LDO track, where SPICE and bench-test CSV exports are verified against a spec JSON.
+- **2027 CIC / Zengyi Huichuang LDO spec-verification reuse.** `ldo_spec.py` is built for the 2027 CIC / Zengyi Huichuang LDO track, where SPICE and bench-test CSV exports are verified against a spec JSON.
 
 ## License
 

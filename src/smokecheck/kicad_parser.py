@@ -673,16 +673,27 @@ _CAP_NUM = r'(\d+(?:\.\d+)?|\.\d+)'
 _CAP_UNIT = r'(P|N|U|µ|Μ|M|F)(F?)'
 _CAP_RE2 = re.compile(_CAP_NUM + r'\s*' + _CAP_UNIT + r'(\d)?', re.IGNORECASE)
 
-# The rating follows the value, separated by `-`, a space or `/`: 220u-63V, 47uF 25V, 22pF/50V.
-_VOLT_TAIL_RE = re.compile(r'[-\s/]+(\d+(?:\.\d+)?)\s*V(\d)?(?![\dA-Z])', re.IGNORECASE)
+# The rating follows the value, separated by `-`, a space or `/`: 220u-63V, 47uF 25V, 22pF/50V, 25VDC, 1kV, 275VAC.
+_VOLT_TAIL_RE = re.compile(
+    r'[-\s/]+(\d+(?:\.\d+)?)\s*(?:(k)V|V(\d)?)(?:DC|AC)?(?![\dA-Za-z])',
+    re.IGNORECASE,
+)
 # Unchanged from the first version: the first voltage anywhere in the field.
-_VOLT_RE = re.compile(r'(\d+(?:\.\d+)?)\s*V(?:\b|$)', re.IGNORECASE)
+_VOLT_RE = re.compile(
+    r'(?<![A-Za-z])(\d+(?:\.\d+)?)\s*(?:(k)V|V(\d)?)(?:DC|AC)?(?![\dA-Za-z])',
+    re.IGNORECASE,
+)
 # Every voltage in the field, to notice a field that states more than one.
-_ANY_VOLT_RE = re.compile(r'(\d+(?:\.\d+)?)\s*V(\d)?(?![\dA-Za-z])', re.IGNORECASE)
+_ANY_VOLT_RE = re.compile(
+    r'(?<![A-Za-z])(\d+(?:\.\d+)?)\s*(?:(k)V|V(\d)?)(?:DC|AC)?(?![\dA-Za-z])',
+    re.IGNORECASE,
+)
 
 
 def _tail_volts(m) -> float:
-    return float(f'{m.group(1)}.{m.group(2)}') if m.group(2) else float(m.group(1))
+    if m.group(2):
+        return float(m.group(1)) * 1000.0
+    return float(f'{m.group(1)}.{m.group(3)}') if m.group(3) else float(m.group(1))
 
 
 # A digit that follows a letter belongs to a part code or a dielectric: the
@@ -723,9 +734,9 @@ def parse_voltage_rating(value: str) -> Optional[float]:
     m = _VOLT_TAIL_RE.search(value)
     if m:
         return _tail_volts(m)
-    # Otherwise the first voltage in the field, as before: 50V, 12 V, +3.3V.
+    # Otherwise the first voltage in the field, as before: 50V, 12 V, +3.3V, 1kV 1nF, 6V3.
     m = _VOLT_RE.search(value)
-    return float(m.group(1)) if m else None
+    return _tail_volts(m) if m else None
 
 
 _LDO_RE = re.compile(
@@ -949,6 +960,14 @@ def _collect_capacitors(sch: Schematic, rails: Dict[str, float], params: Dict[st
         v_rated = _param_number(extra, 'v_rated_v', where)
         if v_rated is None:
             v_rated = parse_voltage_rating(sym.value)
+        if v_rated is None and sym.properties:
+            props_lower = {k.strip().lower(): v for k, v in sym.properties.items()}
+            for prop_key in ('rating', 'voltage', 'voltage rating', 'v_rated'):
+                prop_val = props_lower.get(prop_key)
+                if prop_val:
+                    v_rated = parse_voltage_rating(prop_val)
+                    if v_rated is not None:
+                        break
         if v_rated is None:
             notes.append(f'{sym.reference}: no voltage rating in value {sym.value!r}; skipped derating check')
             continue
