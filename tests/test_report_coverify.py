@@ -79,6 +79,13 @@ class ReportCoverifyTests(TmpMixin, unittest.TestCase):
         self.assertIn('FW_HW_PP_CONTENTION', html_text)
         self.assertIn('Active', html_text)
 
+    def test_inconclusive_empty_box_message(self) -> None:
+        res = CoVerifyResult(matched_pin_count=0, inconclusive=True, smt_backend='none')
+        html_text = render_coverify_report(res)
+        self.assertIn('INCONCLUSIVE', html_text)
+        self.assertIn('0 configured MCU/firmware pin pairs matched', html_text)
+        self.assertNotIn('Board and firmware agree', html_text)
+
     def test_stdlib_only_imports(self) -> None:
         stdlib = sys.stdlib_module_names
         src = (SRC / 'smokecheck/report_coverify.py').read_text(encoding='utf-8')

@@ -297,8 +297,13 @@ def render_coverify_report(
         or (result.board_summary.get('name') if isinstance(result.board_summary, dict) else None) \
         or 'SmokeCheck Co-Verify'
     findings = sorted(result.findings, key=lambda f: (_SEV_ORDER.get(f.severity, 9), f.rule, f.pin_name))
+    empty_msg = (
+        'Verification INCONCLUSIVE: 0 configured MCU/firmware pin pairs matched across layers.'
+        if result.status == 'INCONCLUSIVE'
+        else 'No cross-layer hazards detected. Board and firmware agree.'
+    )
     cards_html = ''.join(_finding_card(f, idx) for idx, f in enumerate(findings)) \
-        or '<div class="empty-box">No cross-layer hazards detected. Board and firmware agree.</div>'
+        or f'<div class="empty-box">{empty_msg}</div>'
 
     fw_root = Path(fw_path) if fw_path is not None else None
     status = result.status

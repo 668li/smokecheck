@@ -22,9 +22,12 @@ _ESPIDF_MARKER_RE = re.compile(
 
 
 def _looks_like_espidf_sources(c_files: Sequence[Path]) -> bool:
-    for path in c_files[:60]:
-        if path.name.lower().startswith(('cmsis_', 'core_cm', 'system_stm32', 'stm32')):
-            continue
+    candidates = [
+        path for path in c_files
+        if 'managed_components' not in path.parts
+        and not path.name.lower().startswith(('cmsis_', 'core_cm', 'system_stm32', 'stm32'))
+    ]
+    for path in candidates[:60]:
         try:
             text = path.read_text(encoding='utf-8-sig', errors='ignore')
         except OSError:

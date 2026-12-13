@@ -151,9 +151,9 @@ def _parse_sdkconfig_files(files: List[Path]) -> Tuple[Optional[str], ClockConfi
     return mcu_target, clock, features, notes
 
 
-_GPIO_PIN_MACRO_TOKENS = (
-    'GPIO', 'PIN', 'SDA', 'SCL', 'SCK', 'CLK', 'MOSI', 'MISO',
-    'CS', 'TX', 'RX', 'ADC', 'EN', 'RST',
+_PIN_MACRO_WORD_RE = re.compile(
+    r'(?:^|_)(?:GPIO|PIN|SDA|SCL|SCK|CLK|MOSI|MISO|TXD?|RXD?|'
+    r'ADC|PWM|CS|RST|RESET|EN|LED|BTN|BUTTON|BUZZER)(?:_|$|\d)'
 )
 _GPIO_ENUM_CONST_RE = re.compile(
     r'^\s*static\s+const\s+(?:int|gpio_num_t|uint8_t|int8_t)\s+'
@@ -171,16 +171,8 @@ def _record_pin_macro(macro: str, num: int, fname: str, lineno: int,
     if not (0 <= num <= 55):
         return
     up = macro.upper()
-    if explicit_gpio or any(tok in up for tok in _GPIO_PIN_MACRO_TOKENS):
+    if explicit_gpio or _PIN_MACRO_WORD_RE.search(up):
         defines[macro] = num
-        pin_name = f'GPIO{num}'
-        if pin_name not in pins:
-            pins[pin_name] = FirmwarePinIntent(
-                pin_name=pin_name,
-                source_loc=f'{fname}:{lineno}',
-                mode='UNKNOWN',
-                pull='UNKNOWN',
-            )
 
 
 def _collect_defines(
@@ -219,7 +211,7 @@ def _collect_defines(
         for em in _ENUM_BLOCK_RE.finditer(text):
             body = em.group(1)
             base_line = _find_lineno(text, em.start())
-            next_val = 0
+            next_val: Optional[int] = 0
             for item_raw in body.split(','):
                 item = item_raw.strip()
                 if not item:
@@ -229,6 +221,7 @@ def _collect_defines(
                     name_part = name_part.strip()
                     rhs = rhs.strip()
                     if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', name_part):
+                        next_val = None
                         continue
                     gm = _GPIO_NUM_RE.fullmatch(rhs)
                     if gm:
@@ -237,11 +230,15 @@ def _collect_defines(
                     else:
                         val = _parse_int_literal(rhs)
                         explicit = False
-                    if val is None:
+                    if val is None or val < 0:
+                        next_val = None
                         continue
                     next_val = val + 1
                 else:
                     if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', item):
+                        next_val = None
+                        continue
+                    if next_val is None:
                         continue
                     name_part = item
                     val = next_val
@@ -415,7 +412,8 @@ def _scan_c_files(
         for var_name in sorted({
                 m.group(1) for m in re.finditer(r'\b(\w+)\s*\.\s*(?:sda|scl)_io_num\s*=', clean)
         }):
-            if any(b.instance == var_name and b.bus_type == 'I2C' for b in buses):
+            if any(b.instance == var_name and b.bus_type == 'I2C'
+                   and b.source_loc.startswith(f'{fname}:') for b in buses):
                 continue
             sda_m = re.search(rf'\b{re.escape(var_name)}\s*\.\s*sda_io_num\s*=\s*([A-Za-z0-9_]+)', clean)
             scl_m = re.search(rf'\b{re.escape(var_name)}\s*\.\s*scl_io_num\s*=\s*([A-Za-z0-9_]+)', clean)
@@ -502,10 +500,23 @@ def _scan_c_files(
             lineno = _find_lineno(clean, m.start())
             ch = int(m.group(1))
             notes.append(f'ADC2_CHANNEL_{ch} configured at {fname}:{lineno}')
-        if 'ADC_UNIT_2' in clean:
-            for m in re.finditer(r'\badc_oneshot_config_channel\s*\([^,]+,\s*ADC_CHANNEL_(\d+)', clean):
+        adc2_handles: set = set()
+        for hm in re.finditer(r'adc_oneshot_unit_init_cfg_t\s+(\w+)\s*=\s*\{[^}]*ADC_UNIT_2[^}]*\}\s*;', clean, re.DOTALL):
+            cfg_var = hm.group(1)
+            for nm in re.finditer(rf'\badc_oneshot_new_unit\s*\(\s*&\s*{re.escape(cfg_var)}\s*,\s*&\s*(\w+)\s*\)', clean):
+                adc2_handles.add(nm.group(1))
+        for nm in re.finditer(r'\badc_oneshot_new_unit\s*\([^)]*ADC_UNIT_2[^)]*,\s*&\s*(\w+)\s*\)', clean, re.DOTALL):
+            adc2_handles.add(nm.group(1))
+        for m in re.finditer(r'\badc_oneshot_config_channel\s*\(\s*([^,]+?)\s*,\s*ADC_CHANNEL_(\d+)', clean):
+            handle_name = m.group(1).strip()
+            win_start = max(0, clean.rfind('\n', 0, m.start()) - 1200)
+            local_win = clean[win_start:m.start()]
+            is_adc2 = (handle_name in adc2_handles) or (
+                not adc2_handles and 'ADC_UNIT_2' in local_win and 'ADC_UNIT_1' not in local_win
+            )
+            if is_adc2:
                 lineno = _find_lineno(clean, m.start())
-                ch = int(m.group(1))
+                ch = int(m.group(2))
                 notes.append(f'ADC2_CHANNEL_{ch} configured at {fname}:{lineno}')
         if re.search(r'\besp_(?:deep|light)_sleep_start\b', clean):
             low_power.append(f'esp_sleep@{fname}:1')

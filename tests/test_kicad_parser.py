@@ -294,7 +294,8 @@ class RatingUnitAndPropertyTests(support.TmpMixin, unittest.TestCase):
             ('3V3_SENSOR', 3.3),
         ):
             self.assertAlmostEqual(_power_voltage(net), expected, msg=net)
-        for sig in ('5V_EN', '3V3_EN', 'SDA_3V3', '5V_SENSE', '5V_PG'):
+        for sig in ('5V_EN', '3V3_EN', 'SDA_3V3', '5V_SENSE', '5V_PG',
+                    '5V_DIN', '3V3_DOUT', '3V3_AIN', '3V3_AOUT', '5V_SDIN', '3V3_SDOUT'):
             self.assertIsNone(_power_voltage(sig), msg=sig)
 
 

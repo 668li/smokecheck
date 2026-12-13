@@ -297,13 +297,14 @@ _VOLT_TOKEN_RE = re.compile(r'(\d+)(?:\.(\d+))?V(\d+)?')
 _RAIL_PREFIX_RE = re.compile(r'(?:P|V(?:DD|CC|BUS|IN|DDA|CCA|BAT|IO|AA)\d*_|VBUS_)')
 
 def _rail_suffix_pattern() -> str:
-    return (
-        r'(?:_?(?:A|ANALOG|D|DIGITAL|INT|INTERNAL|IO|MCU|CPU|DDR|SENSOR|SENS|AUD|AUDIO|'
+    tokens = (
+        r'(?:A|ANALOG|D|DIGITAL|INT|INTERNAL|IO|MCU|CPU|DDR|SENSOR|SENS|AUD|AUDIO|'
         r'USB|RTC|LCD|SD|RAIL|OUT|IN|LDO|BAT|SYS|LOGIC|ESP|SW|SWITCHED|REG|MAIN|CORE|'
         r'PERIPH|RF|WIFI|LED|MOTOR|CART|EXT|AUX|BUS|DISP|OLED|CAM|GPS|BLE|CAN|ETH|'
         r'BUCK|BOOST|FILT|CLEAN|STBY|AON|ALWAYS|PWR|SUP|SUPPLY|BOARD|CARD|MOD|MODULE|'
-        r'FLASH|MEM|AMP|SPK|MIC|TOUCH|KEY|FAN|SERVO|STEP|VA|VD)\d*)+'
+        r'FLASH|MEM|AMP|SPK|MIC|TOUCH|KEY|FAN|SERVO|STEP|VA|VD)'
     )
+    return rf'(?:(?:A|D|IO)(?:_{tokens}\d*)*|(?:_{tokens}\d*)+)'
 
 
 # A suffix after the voltage that keeps it a rail: +3.0VA, 3V3_INT, 5V_USB, +3V3_ESP.
@@ -315,7 +316,7 @@ _RAIL_SUFFIX_RE = re.compile(_rail_suffix_pattern())
 _SIGNAL_WORDS_RE = re.compile(
     r'(?<![A-Z])(?:SDA|SCL|MOSI|MISO|SCK|CS|CLK|TRIG|EN|OE|IRQ|NMI|RESET|RST|TX|RX|'
     r'ADC|DAC|PWM|UART|PG|PGOOD|FAULT|DET|STAT|SEL|CTRL|DRV|GATE|SHDN|MON|FB|SENSE|SNS|DIV|'
-    r'CC[12]|D[+-]\d|IO\d+|GPIO\d*|NTC|THERM)(?![A-Z])'
+    r'DIN|DOUT|AIN|AOUT|SDIN|SDOUT|SIN|SOUT|CC[12]|D[+-]\d|IO\d+|GPIO\d*|NTC|THERM)(?![A-Z])'
 )
 
 

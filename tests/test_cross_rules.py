@@ -759,6 +759,13 @@ class RedTeamRound1RegressionTests(unittest.TestCase):
         f_led = fw({'PB15': intent(pin_name='PB15', mode='OUTPUT_OD', pull='NONE')})
         self.assertEqual(rules(run(b_led, f_led)), [])
 
+        # P0-2 defense-in-depth: UNKNOWN-only intent must NOT count as configured match
+        f_unknown = fw({'PA1': intent(pin_name='PA1', mode='UNKNOWN', pull='UNKNOWN')})
+        res_unk = run(b_empty, f_unknown)
+        self.assertEqual(res_unk.matched_pin_count, 0)
+        self.assertTrue(res_unk.inconclusive)
+        self.assertEqual(res_unk.status, 'INCONCLUSIVE')
+
 
 if __name__ == '__main__':
     unittest.main()

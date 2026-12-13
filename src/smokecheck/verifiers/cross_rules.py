@@ -1246,25 +1246,20 @@ def run_cross_rules(board: BoardIR, fw: FirmwareIR, silicon: Any = None, *,
     if silicon is not None:
         notes.append(f'user-selected silicon override: '
                      f'{getattr(silicon, "part_number", "unknown")}')
-    matched_pin_count = sum(1 for row in rows if row.intent is not None)
+    matched_pin_count = sum(
+        1 for row in rows
+        if row.intent is not None and (
+            row.intent.mode not in ('UNKNOWN', None, '')
+            or row.intent.pull not in ('UNKNOWN', None, '')
+            or row.intent.af_peripheral is not None
+            or row.intent.bus_name is not None
+        )
+    )
     has_clock_check = fw.clock.hse_enabled is True
-    has_hw_strap_check = any(
-        (row.ctx.ext_pullup_ohm is not None or row.ctx.ext_pulldown_ohm is not None)
-        for row in rows
-        if (row.pin_spec is not None and bool(getattr(row.pin_spec, 'strapping', None)))
-        or 'BOOT0' in _norm(row.ctx.pin_name)
-    )
-    has_hw_divider_or_rail_check = any(
-        row.ctx.divider_voltage_v is not None for row in rows
-    )
     inconclusive = (
         len(sink.items) == 0
         and matched_pin_count == 0
-        and (
-            not board.mcus
-            or len(fw.pins) > 0
-            or not (has_clock_check or has_hw_strap_check or has_hw_divider_or_rail_check)
-        )
+        and not has_clock_check
     )
     if inconclusive:
         notes.append(

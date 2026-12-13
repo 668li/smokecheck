@@ -234,6 +234,8 @@ def _merge_multi_unit_components(components: Sequence[ComponentIR]) -> List[Comp
         ref = (comp.ref or '').strip()
         if not ref or ref.startswith('#') or '?' in ref:
             passthrough.append(comp)
+        elif ref.upper().startswith(('R', 'C', 'L', 'D', 'F', 'TP')) and len(comp.pins) <= 2:
+            passthrough.append(comp)
         else:
             grouped.setdefault(ref.upper(), []).append(comp)
 
@@ -1072,6 +1074,7 @@ class _Extractor:
             if _is_ground_net(pin.name) or any(token in name for token in ('VSS', 'GND')):
                 continue
             if (name.startswith(('VDD', 'VCC', 'VBAT', 'VREF', 'AVDD', 'DVDD', 'IOVDD'))
+                    or name in ('3V3', '5V', 'VIN')
                     or (pin.type or '').lower() in ('power_in', 'power_out')):
                 continue
             key = self._pin_key(pin, spec, component)

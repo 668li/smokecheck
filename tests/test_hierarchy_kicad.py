@@ -348,6 +348,17 @@ class HierarchyKicadTests(TmpMixin, unittest.TestCase):
         self.assertIn('GPIO6', u2.pin_contexts)
         self.assertIn('GPIO9', u2.pin_contexts)
         self.assertIn('D4', u2.pin_contexts)
+        self.assertNotIn('3V3', u2.pin_contexts)
+        self.assertNotIn('5V', u2.pin_contexts)
+
+    def test_multi_unit_resistor_network_not_collapsed(self) -> None:
+        from smokecheck.ir.board_ir import ComponentIR, PinIR, _merge_multi_unit_components
+        r_units = [
+            ComponentIR(ref='RN1', value='10k', pins=[PinIR('1', '~', 'passive', 'A'), PinIR('8', '~', 'passive', 'GND')]),
+            ComponentIR(ref='RN1', value='10k', pins=[PinIR('2', '~', 'passive', 'B'), PinIR('7', '~', 'passive', 'GND')]),
+        ]
+        merged = _merge_multi_unit_components(r_units)
+        self.assertEqual(len(merged), 2)
 
 
 if __name__ == '__main__':

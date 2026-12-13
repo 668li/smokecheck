@@ -277,6 +277,47 @@ class DtsAndEspIdfTests(TmpCase):
         self.assertNotIn('GPIO50', v5_ir.pins)
         self.assertTrue(any('ADC2_CHANNEL_1 configured' in n for n in v5_ir.notes))
 
+    def test_m25_redteam_enum_reset_unknown_pins_loader_and_adc1_isolation(self):
+        # P0-1 + P0-2: unparseable enum expressions invalidate next_val; non-API enums do not inject UNKNOWN pins
+        rt_dir = self.tmp / 'esp_rt'
+        (rt_dir / 'Drivers').mkdir(parents=True)
+        for idx in range(65):
+            (rt_dir / 'Drivers' / f'stm32_hal_{idx:03d}.c').write_text('/* hal */\n', encoding='utf-8')
+        (rt_dir / 'main').mkdir()
+        (rt_dir / 'main' / 'a.c').write_text(
+            '#include "driver/gpio.h"\n'
+            'enum { NEG_PIN = -1, PIN_AFTER_NEG, SHIFT_CONST = (1 << 4), PIN_AFTER_SHIFT, LED_PIN };\n'
+            'enum { P_W2_EMIT_QUERY_COMPLETE_EVENT = 0, MEDIA_SUSPENDING = 3, GOOD_PIN = 7 };\n'
+            'void f1(void) {\n'
+            '  conf.sda_io_num = GPIO_NUM_4;\n'
+            '  conf.scl_io_num = GPIO_NUM_5;\n'
+            '  gpio_set_level(PIN_AFTER_NEG, 1);\n'
+            '  gpio_set_level(GOOD_PIN, 1);\n'
+            '  adc_oneshot_unit_init_cfg_t c1 = { .unit_id = ADC_UNIT_1 };\n'
+            '  adc_oneshot_new_unit(&c1, &h1);\n'
+            '  adc_oneshot_config_channel(h1, ADC_CHANNEL_2, &ch);\n'
+            '  adc_oneshot_unit_init_cfg_t c2 = { .unit_id = ADC_UNIT_2 };\n'
+            '  adc_oneshot_new_unit(&c2, &h2);\n'
+            '  adc_oneshot_config_channel(h2, ADC_CHANNEL_3, &ch);\n'
+            '}\n',
+            encoding='utf-8',
+        )
+        (rt_dir / 'main' / 'b.c').write_text(
+            'void f2(void) {\n'
+            '  conf.sda_io_num = GPIO_NUM_6;\n'
+            '  conf.scl_io_num = GPIO_NUM_7;\n'
+            '}\n',
+            encoding='utf-8',
+        )
+        ir = load_firmware(rt_dir)  # P1-2: >60 stm32_* files skipped before checking main/a.c
+        self.assertIn('GPIO7', ir.pins)
+        self.assertNotIn('GPIO0', ir.pins)
+        self.assertNotIn('GPIO3', ir.pins)  # MEDIA_SUSPENDING=3 must not leak into pins
+        i2c_buses = [b for b in ir.buses if b.bus_type == 'I2C']
+        self.assertEqual(len(i2c_buses), 2)  # P1-4: both a.c and b.c `conf` extracted
+        self.assertFalse(any('ADC2_CHANNEL_2' in n for n in ir.notes))
+        self.assertTrue(any('ADC2_CHANNEL_3' in n for n in ir.notes))
+
 
 if __name__ == '__main__':
     unittest.main()
