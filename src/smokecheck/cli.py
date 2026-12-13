@@ -245,7 +245,7 @@ def format_coverify(path: Any, res: Any) -> str:
     if res.incomplete:
         lines.append(f'incomplete ({len(res.incomplete)}):')
         for item in res.incomplete:
-            lines.append(f'  - {item.get("component_id", "MCU")}: {item.get("reason", "")}')
+            lines.append(f'  - {item.get("component_id", "MCU")}: {item.get("detail") or item.get("reason") or ""}')
     if res.notes:
         lines.append('notes:')
         lines.extend(f'  - {note}' for note in res.notes)

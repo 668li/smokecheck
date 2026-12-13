@@ -42,7 +42,7 @@ _LCSC_KEYS = ('lcsc', 'lcsc part', 'lcsc part number', 'supplier part', 'jlcpcb 
 _MPN_KEYS = ('mpn', 'partnumber', 'manufacturer part', 'manufacturer part number',
              'manufacturer_part_number', 'mfr no', 'mfr no.', 'mfr part no', 'mfr. part no.')
 _RATING_KEYS = ('rating', 'voltage', 'voltage rating', 'power rating', 'current rating')
-_DNP_TOKEN_RE = re.compile(r'(?<![A-Za-z])DN[PI](?![A-Za-z])')
+_DNP_TOKEN_RE = re.compile(r'(?<![A-Za-z0-9])(?:DNP|DNI|NM)(?![A-Za-z0-9])', re.IGNORECASE)
 _REF_SPLIT_RE = re.compile(r'\s*[,;]\s*|\s+')
 _REF_RANGE_RE = re.compile(r'^([A-Za-z]+)\s*(\d+)\s*[-\u2013]\s*(?:\1)?\s*(\d+)$')
 
@@ -277,7 +277,8 @@ def parse_bom_csv(path: Any) -> Dict[str, PcbFootprintMeta]:
         if col_dnp is None:
             is_dnp = False
         elif _DNP_HEADER_RE.match(header[col_dnp]) and header[col_dnp] in ('dnp', 'do not populate', 'do_not_populate', 'dnp?'):
-            is_dnp = dnp_text in ('yes', 'y', 'true', '1', 'x', 'dnp', 'checked')
+            is_dnp = dnp_text in ('yes', 'y', 'true', '1', 'x', 'dnp', 'dni', 'nm',
+                                  'checked', 'do not populate', 'not fitted', 'not populated')
         else:
             # "Populate" / "Fitted" / "Assembly" columns state the positive fact:
             # an explicit "no" means the part is not fitted.

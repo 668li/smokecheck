@@ -13,6 +13,7 @@ every electrical inference below.
 
 from __future__ import annotations
 
+import heapq
 import math
 import re
 from dataclasses import asdict, dataclass, field, is_dataclass, replace
@@ -115,8 +116,10 @@ class PinElectricalContext:
     divider_source_v: Optional[float] = None
     divider_voltage_v: Optional[float] = None
     connected_ic_pins: List[str] = field(default_factory=list)
+    connected_ic_series_r: Dict[str, float] = field(default_factory=dict)
     hardware_i2c_addr_7bit: Optional[int] = None
     hardware_i2c_sensor: Optional[str] = None
+    hardware_i2c_sensors: List[Tuple[int, str]] = field(default_factory=list)
     crystal_freq_hz: Optional[float] = None
     crystal_ref: Optional[str] = None
     crystal_dnp: bool = False
@@ -254,6 +257,19 @@ def _components_from_schematic(sch: Schematic) -> List[ComponentIR]:
 
 # ---------------------------------------------------------------- enrichment
 
+def _flag_true(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    if isinstance(value, str):
+        return value.strip().lower() in (
+            '1', 'true', 'yes', 'y', 'x', 'dnp', 'dni', 'nm', 'checked',
+            'do not populate', 'not fitted', 'not populated',
+        )
+    return False
+
+
 def _as_dict(info: Any) -> Optional[Dict[str, Any]]:
     if isinstance(info, dict):
         return info
@@ -353,8 +369,8 @@ def enrich_board_ir_with_pcb_bom(
             updates['lcsc'] = str(lcsc)
         if rating is not None:
             updates['rating'] = rating
-        pcb_dnp = bool(pcb.get('is_dnp') or pcb.get('dnp'))
-        bom_dnp = bool(bom.get('is_dnp') or bom.get('dnp'))
+        pcb_dnp = _flag_true(pcb.get('is_dnp') if 'is_dnp' in pcb else pcb.get('dnp'))
+        bom_dnp = _flag_true(bom.get('is_dnp') if 'is_dnp' in bom else bom.get('dnp'))
         if not component.is_dnp and (pcb_dnp or bom_dnp):
             updates['is_dnp'] = True
             updates['dnp_source'] = (
@@ -729,26 +745,30 @@ class _Extractor:
 
     # -- signal graph -----------------------------------------------------
 
-    def _signal_graph(self, net: Optional[str]) -> Tuple[set, Optional[_Resistor], List[_Resistor]]:
+    def _signal_graph(self, net: Optional[str]) -> Dict[str, Tuple[float, Optional[_Resistor]]]:
+        """Return shortest series-resistance map ``{reachable_net: (ohm, first_resistor)}``."""
         if not net:
-            return set(), None, []
-        visited = {net}
-        series: List[_Resistor] = []
-        queue = [net]
-        while queue:
-            current = queue.pop(0)
+            return {}
+        distances: Dict[str, Tuple[float, Optional[_Resistor]]] = {net: (0.0, None)}
+        heap: List[Tuple[float, str]] = [(0.0, net)]
+        while heap:
+            dist, current = heapq.heappop(heap)
+            if dist > distances[current][0]:
+                continue
             for resistor in self.resistors:
                 other = resistor.other(current)
-                if other is None or other in visited:
+                if other is None:
                     continue
                 if _is_ground_net(other):
                     continue
                 if _rail_voltage(other, self.rails) is not None:
                     continue
-                visited.add(other)
-                series.append(resistor)
-                queue.append(other)
-        return visited, (series[0] if series else None), series
+                new_dist = dist + resistor.ohm
+                if other not in distances or new_dist < distances[other][0]:
+                    first_resistor = distances[current][1] or resistor
+                    distances[other] = (new_dist, first_resistor)
+                    heapq.heappush(heap, (new_dist, other))
+        return distances
 
     def _pullup(self, net: Optional[str]) -> Optional[Tuple[str, float, float]]:
         if not net:
@@ -829,8 +849,9 @@ class _Extractor:
                     fallback = entry
         return fallback
 
-    def _i2c_sensor(self, nets: Iterable[str]) -> Optional[Tuple[int, str]]:
+    def _i2c_sensors(self, nets: Iterable[str]) -> List[Tuple[int, str]]:
         wanted = set(nets)
+        found: List[Tuple[int, str]] = []
         for component in self.components:
             if component.is_dnp:
                 continue
@@ -843,8 +864,39 @@ class _Extractor:
                 continue
             address = _compute_i2c_address(component, kind, self.rails)
             if address is not None:
-                return address, component.value or component.ref
-        return None
+                found.append((address, component.value or component.ref))
+        return found
+
+    def _i2c_sensor(self, nets: Iterable[str]) -> Optional[Tuple[int, str]]:
+        sensors = self._i2c_sensors(nets)
+        return sensors[0] if sensors else None
+
+    def _connected_ics_with_r(
+        self,
+        mcu_ref: str,
+        net_distances: Dict[str, Tuple[float, Optional[_Resistor]]],
+    ) -> Tuple[List[str], Dict[str, float], Optional[Tuple[float, str]]]:
+        connected: List[str] = []
+        min_r_by_ic: Dict[str, float] = {}
+        min_nonzero_path: Optional[Tuple[float, str]] = None
+        for component in self.components:
+            if component.ref == mcu_ref or not _is_ic(component):
+                continue
+            ic_key = component.ref.upper()
+            for pin in component.pins:
+                if pin.net in net_distances:
+                    connected.append(f'{component.ref}.{_pin_label(pin)}')
+                    r_val, path_res = net_distances[pin.net]
+                    prev = min_r_by_ic.get(ic_key)
+                    if prev is None or r_val < prev:
+                        min_r_by_ic[ic_key] = r_val
+                    if r_val > 0.0 and path_res is not None:
+                        if min_nonzero_path is None or r_val < min_nonzero_path[0]:
+                            min_nonzero_path = (r_val, path_res.ref)
+        series_choice: Optional[Tuple[float, str]] = None
+        if min_r_by_ic and min(min_r_by_ic.values()) > 0.0:
+            series_choice = min_nonzero_path
+        return sorted(set(connected)), min_r_by_ic, series_choice
 
     def _connected_ics(self, mcu_ref: str, nets: Iterable[str]) -> List[str]:
         wanted = set(nets)
@@ -946,12 +998,23 @@ class _Extractor:
     def _pin_context(self, component: ComponentIR, pin: PinIR, key: str,
                      vdd_domain: Optional[float]) -> PinElectricalContext:
         net = pin.net
-        effective_nets, series_resistor, _ = self._signal_graph(net)
-        candidate_nets = [net] if net else []
-        candidate_nets.extend(sorted(effective_nets - set(candidate_nets)))
+        net_distances = self._signal_graph(net)
+        effective_nets = set(net_distances)
+        candidate_nets = [
+            cand for cand, _ in sorted(net_distances.items(), key=lambda kv: (kv[1][0], kv[0]))
+        ]
+        low_r_nets = [cand for cand in candidate_nets if net_distances[cand][0] <= 1000.0]
 
-        pullup = self._pullup(net)
-        pulldown = self._pulldown(net)
+        pullup = None
+        for cand in low_r_nets:
+            pullup = self._pullup(cand)
+            if pullup is not None:
+                break
+        pulldown = None
+        for cand in low_r_nets:
+            pulldown = self._pulldown(cand)
+            if pulldown is not None:
+                break
         shunt_pf, shunt_ref = self._shunt_caps(effective_nets)
         divider = None
         for candidate in candidate_nets:
@@ -959,9 +1022,15 @@ class _Extractor:
             if divider is not None:
                 break
         crystal = self._crystal(effective_nets)
-        i2c_sensor = self._i2c_sensor(effective_nets)
-        switch = self._power_switch(net)
-        connected = self._connected_ics(component.ref, effective_nets)
+        i2c_sensors = self._i2c_sensors(effective_nets)
+        i2c_sensor = i2c_sensors[0] if i2c_sensors else None
+        switch = None
+        for cand in low_r_nets:
+            switch = self._power_switch(cand)
+            if switch is not None:
+                break
+        connected, connected_ic_series_r, series_choice = self._connected_ics_with_r(
+            component.ref, net_distances)
         driver = self._external_driver(component.ref, effective_nets)
 
         context = PinElectricalContext(
@@ -976,8 +1045,8 @@ class _Extractor:
             ext_pullup_ref=pullup[0] if pullup else None,
             ext_pulldown_ohm=pulldown[1] if pulldown else None,
             ext_pulldown_ref=pulldown[0] if pulldown else None,
-            series_r_ohm=series_resistor.ohm if series_resistor else None,
-            series_r_ref=series_resistor.ref if series_resistor else None,
+            series_r_ohm=series_choice[0] if series_choice else None,
+            series_r_ref=series_choice[1] if series_choice else None,
             shunt_cap_pf=shunt_pf,
             shunt_cap_ref=shunt_ref,
             divider_ratio=divider[0] if divider else None,
@@ -986,8 +1055,10 @@ class _Extractor:
             divider_source_v=divider[3] if divider else None,
             divider_voltage_v=divider[4] if divider else None,
             connected_ic_pins=connected,
+            connected_ic_series_r=connected_ic_series_r,
             hardware_i2c_addr_7bit=i2c_sensor[0] if i2c_sensor else None,
             hardware_i2c_sensor=i2c_sensor[1] if i2c_sensor else None,
+            hardware_i2c_sensors=i2c_sensors,
             crystal_freq_hz=crystal[0] if crystal else None,
             crystal_ref=crystal[1] if crystal else None,
             crystal_dnp=crystal[2] if crystal else False,

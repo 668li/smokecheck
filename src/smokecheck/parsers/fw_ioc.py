@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from ..ir.firmware_ir import BusConfig, ClockConfig, FirmwareIR, FirmwarePinIntent
 from ..physics import InputError
 
-_PIN_RE = re.compile(r'^P[A-Z]\d+$')
+_PIN_RE = re.compile(r'^(P[A-Z]\d+)(?:-[A-Za-z0-9_]+)?$')
 _PERIPH_RE = re.compile(r'^(I2C\d+|SPI\d+|QUADSPI\d*|OCTOSPI\d*|SDMMC\d*)$')
 _I2C_SPEED = {'I2C_Standard': 100000, 'I2C_Fast': 400000, 'I2C_FastPlus': 1000000}
 _PULL_MAP = {'GPIO_PULLUP': 'UP', 'GPIO_PULLDOWN': 'DOWN', 'GPIO_NOPULL': 'NONE'}
@@ -65,14 +65,16 @@ def _pin_signal(settings: Dict[str, Tuple[str, int]], pin: str) -> Tuple[str, in
     return (entry[0], entry[1]) if entry else ('', 0)
 
 
-def _pin_intent(settings: Dict[str, Tuple[str, int]], pin: str, name: str) -> Optional[FirmwarePinIntent]:
-    signal, signal_line = _pin_signal(settings, pin)
+def _pin_intent(settings: Dict[str, Tuple[str, int]], raw_pin: str, name: str,
+                canonical_pin: Optional[str] = None) -> Optional[FirmwarePinIntent]:
+    pin = canonical_pin or raw_pin
+    signal, signal_line = _pin_signal(settings, raw_pin)
     if not signal:
         return None
     loc = _loc(name, signal_line)
-    pull_entry = settings.get(f'{pin}.GPIO_PuPd')
+    pull_entry = settings.get(f'{raw_pin}.GPIO_PuPd')
     pull = _PULL_MAP.get(pull_entry[0], 'UNKNOWN') if pull_entry else 'UNKNOWN'
-    mode_default = settings.get(f'{pin}.GPIO_ModeDefaultOutputPP', ('', 0))[0]
+    mode_default = settings.get(f'{raw_pin}.GPIO_ModeDefaultOutputPP', ('', 0))[0]
     intent = FirmwarePinIntent(
         pin_name=pin,
         source_loc=loc,
@@ -167,12 +169,13 @@ def parse_ioc(path: Any) -> FirmwareIR:
     pins: Dict[str, FirmwarePinIntent] = {}
     buses: Dict[str, BusConfig] = {}
     for key, (value, lineno) in sorted(settings.items(), key=lambda kv: kv[1][1]):
-        pin_match = _PIN_RE.match(key.split('.', 1)[0])
+        raw_pin = key.split('.', 1)[0]
+        pin_match = _PIN_RE.match(raw_pin)
         if not pin_match:
             continue
-        pin = pin_match.group(0)
-        if key == f'{pin}.Signal':
-            intent = _pin_intent(settings, pin, name)
+        pin = pin_match.group(1)
+        if key == f'{raw_pin}.Signal':
+            intent = _pin_intent(settings, raw_pin, name, canonical_pin=pin)
             if intent is not None:
                 pins[pin] = intent
             bus_info = _bus_of_signal(value)

@@ -66,7 +66,16 @@ def _tokenize(text: str) -> List[Token]:
             pos += 1
             continue
         if ch == '&':
+            if text.startswith('&{', pos):
+                end = text.find('}', pos + 2)
+                if end < 0 or '\n' in text[pos:end]:
+                    raise InputError(f'devicetree: unterminated path reference at line {line}')
+                tokens.append(('ref', text[pos + 2:end].strip(), line))
+                pos = end + 1
+                continue
             match = re.compile(r'&[A-Za-z_][A-Za-z0-9_\-]*').match(text, pos)
+            if match is None:
+                raise InputError(f'devicetree: expected label reference after & at line {line}')
             tokens.append(('ref', match.group(0)[1:], line))
             pos = match.end()
             continue
@@ -515,6 +524,8 @@ def parse_dts(path: Any) -> FirmwareIR:
         raise InputError(f'{p}: file not found')
     try:
         text = p.read_text(encoding='utf-8-sig')
+    except UnicodeDecodeError as exc:
+        raise InputError(f'{p}: file is not valid UTF-8 ({exc.reason})') from exc
     except OSError as exc:
         raise InputError(f'{p}: cannot read file ({exc.strerror})') from exc
     name = p.name

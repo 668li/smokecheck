@@ -171,7 +171,7 @@ def _load_fw_source_files(fw: Any, fw_root: Optional[Path]) -> List[tuple[str, L
                         or cand.name.startswith('sdkconfig'):
                     files.append(cand)
     out: List[tuple[str, List[str]]] = []
-    for p in files[:6]:
+    for p in files[:24]:
         try:
             lines = p.read_text(encoding='utf-8', errors='replace').splitlines()[:250]
             out.append((p.name, lines))
@@ -311,7 +311,7 @@ def render_coverify_report(
     notes_html = f'<details class="notes"><summary>Notes ({len(result.notes)})</summary><ul>{notes_items}</ul></details>' if notes_items else ''
 
     inc_items = ''.join(
-        f'<li><code>{_e(item.get("component_id") or item.get("id") or "MCU")}</code>: {_e(item.get("reason") or item)}</li>'
+        f'<li><code>{_e(item.get("component_id") or item.get("id") or "MCU")}</code>: {_e(item.get("detail") or item.get("reason") or item)}</li>'
         for item in (result.incomplete or [])
     )
     inc_html = f'<details class="notes"><summary>Incomplete / Unverified ({len(result.incomplete)})</summary><ul>{inc_items}</ul></details>' if inc_items else ''

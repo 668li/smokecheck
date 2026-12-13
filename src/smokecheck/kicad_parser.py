@@ -471,7 +471,8 @@ def _sub_symbol_key(name: str) -> str:
     return f'{match.group(1)}_{match.group(2)}' if match else name
 
 
-def _find_lib_symbol(name: str, lib_symbols: Dict[str, Sequence[Any]]) -> Optional[str]:
+def _find_lib_symbol(name: str, lib_symbols: Dict[str, Sequence[Any]],
+                     prefer_lib: Optional[str] = None) -> Optional[str]:
     if name in lib_symbols:
         return name
     # ``(extends "LM2904")`` names the parent without its library prefix.
@@ -480,13 +481,12 @@ def _find_lib_symbol(name: str, lib_symbols: Dict[str, Sequence[Any]]) -> Option
     if len(matches) == 1:
         return matches[0]
     if matches:
+        if prefer_lib and ':' not in name:
+            pref = f'{prefer_lib}:{short}'.lower()
+            for key in matches:
+                if key.lower() == pref:
+                    return key
         return sorted(matches)[0]
-    # Same-library preference: Lib:Child extends Parent -> Lib:Parent.
-    if ':' in name:
-        library = name.split(':', 1)[0]
-        candidate = f'{library}:{name.split(":", 1)[1]}'
-        if candidate in lib_symbols:
-            return candidate
     return None
 
 
@@ -554,10 +554,11 @@ def _resolve_lib_symbols(lib_symbols: Dict[str, Sequence[Any]],
     '''Resolve ``(extends "Parent")`` chains into self-contained symbols.'''
     cache: Dict[str, Tuple[List[Any], Dict[str, str]]] = {}
 
-    def resolve(name: str, stack: Tuple[str, ...]) -> Optional[Tuple[List[Any], Dict[str, str]]]:
+    def resolve(name: str, stack: Tuple[str, ...],
+                prefer_lib: Optional[str] = None) -> Optional[Tuple[List[Any], Dict[str, str]]]:
         if name in cache:
             return cache[name]
-        key = _find_lib_symbol(name, lib_symbols)
+        key = _find_lib_symbol(name, lib_symbols, prefer_lib=prefer_lib)
         node = lib_symbols.get(key) if key is not None else None
         if node is None:
             return None
@@ -572,7 +573,8 @@ def _resolve_lib_symbols(lib_symbols: Dict[str, Sequence[Any]],
             result = (list(node), _lib_symbol_properties(node))
             cache[key] = result
             return result
-        parent = resolve(extends, stack + (key,))
+        lib_prefix = key.split(':', 1)[0] if ':' in key else prefer_lib
+        parent = resolve(extends, stack + (key,), prefer_lib=lib_prefix)
         if parent is None:
             notes.append(f'UNSUPPORTED_EXTENDS: {key!r} extends unknown symbol {extends!r}; parent ignored')
             result = (list(node), _lib_symbol_properties(node))
@@ -831,6 +833,10 @@ def _wire_lookup(wires: List[Wire]):
     if not wires:
         return lambda x, y: ()
 
+    for w in wires:
+        if not (math.isfinite(w.x1) and math.isfinite(w.y1)
+                and math.isfinite(w.x2) and math.isfinite(w.y2)):
+            raise InputError('schematic contains non-finite wire coordinates')
     min_x = min(min(w.x1, w.x2) for w in wires)
     max_x = max(max(w.x1, w.x2) for w in wires)
     min_y = min(min(w.y1, w.y2) for w in wires)
@@ -849,6 +855,8 @@ def _wire_lookup(wires: List[Wire]):
                 grid.setdefault((ix, iy), []).append(wire)
 
     def lookup(x: float, y: float):
+        if not (math.isfinite(x) and math.isfinite(y)):
+            return ()
         return grid.get((math.floor(x / cell), math.floor(y / cell)), ())
 
     return lookup

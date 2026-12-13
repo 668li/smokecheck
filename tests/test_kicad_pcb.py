@@ -96,6 +96,23 @@ class KicadPcbTests(TmpMixin, unittest.TestCase):
             meta = parse_kicad_pcb(p)
             self.assertIsInstance(meta, dict)
 
+    def test_bom_dni_nm_dnp1_and_board_ir_flag_strings(self) -> None:
+        from smokecheck.ir.board_ir import _flag_true
+        bom = self.write(
+            'dni-bom.csv',
+            'Designator,Value,DNP\n'
+            'R1,10k DNI,\n'
+            'R2,4k7,NM\n'
+            'R3,DNP1,\n',
+        )
+        meta = parse_bom_csv(bom)
+        self.assertTrue(meta['R1'].is_dnp)
+        self.assertTrue(meta['R2'].is_dnp)
+        self.assertFalse(meta['R3'].is_dnp)
+        self.assertFalse(_flag_true('no'))
+        self.assertFalse(_flag_true('false'))
+        self.assertTrue(_flag_true('yes'))
+
 
 if __name__ == '__main__':
     unittest.main()

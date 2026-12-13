@@ -89,10 +89,10 @@ def _trigger_contention(
     rail_high = False
     pin_over_limit = False
     external = False
-    if mode in ('OUTPUT_PP', 'AF_PP') and rail is not None and vdd is not None \
-            and rail > vdd + _ESD_CLAMP_V:
+    if mode in ('OUTPUT_PP', 'AF_PP') and eff_rail is not None and vdd is not None \
+            and eff_rail > vdd + _ESD_CLAMP_V:
         rail_high = True
-        reasons.append(f'PP {mode} vs {rail:.3g} V pull-up above VDD {vdd:.3g} V')
+        reasons.append(f'PP {mode} vs {eff_rail:.3g} V pull-up above VDD {vdd:.3g} V')
     if row.pin_spec is not None and getattr(row.pin_spec, 'five_v_tolerant', None) is False \
             and eff_rail is not None:
         limit = _max_v(ctx, row.pin_spec)
@@ -104,8 +104,9 @@ def _trigger_contention(
         reasons.append('external push-pull driver on the same net')
     if not reasons:
         return None
+    chosen_rail = eff_rail if eff_rail is not None else rail
     return ('; '.join(reasons),
-            float(rail) if rail is not None else float(vdd or 3.3),
+            float(chosen_rail) if chosen_rail is not None else float(vdd or 3.3),
             float(vdd) if vdd is not None else 3.3,
             mode, rail_high, pin_over_limit, external)
 
@@ -168,10 +169,16 @@ def _build_contracts(board: BoardIR, fw: FirmwareIR,
                                   else mode)
                     pulled_high = (row.ctx.ext_pullup_rail_v is not None
                                    and row.ctx.ext_pullup_rail_v > _ESD_CLAMP_V)
-                    if not pulled_high and _safe_sleep_transition(intent):
+                    always_on = pulled_high and (
+                        switch.out_voltage_v is None
+                        or row.ctx.ext_pullup_rail_v is None
+                        or abs(row.ctx.ext_pullup_rail_v - switch.out_voltage_v) > 0.05)
+                    if not always_on and _safe_sleep_transition(intent):
                         continue
-                    if not (pulled_high or sleep_mode in ('OUTPUT_PP', 'AF_PP')
-                            or mode in ('OUTPUT_PP', 'AF_PP')):
+                    driven_pullup = sleep_mode in ('OUTPUT_PP', 'AF_PP') and (
+                        intent is None or intent.sleep_level in (None, 'UNKNOWN', 'HIGH'))
+                    if not (driven_pullup or (mode in ('OUTPUT_PP', 'AF_PP') and _fw_indicates_sleep(fw))
+                            or always_on):
                         continue
                     if pulled_high:
                         v_pin = float(row.ctx.ext_pullup_rail_v)
@@ -179,7 +186,13 @@ def _build_contracts(board: BoardIR, fw: FirmwareIR,
                     else:
                         v_pin = float(row.ctx.vdd_domain_v or 3.3)
                         source = f'PP drive from VDD {v_pin:.3g} V'
-                    r_lim = max(float(row.ctx.series_r_ohm or 0.0), _MIN_SERIES_OHM)
+                    load_series = [
+                        row.ctx.connected_ic_series_r[ref]
+                        for ref in (refs & load_set)
+                        if ref in getattr(row.ctx, 'connected_ic_series_r', {})
+                    ]
+                    r_series = min(load_series) if load_series else float(row.ctx.series_r_ohm or 0.0)
+                    r_lim = max(r_series, _MIN_SERIES_OHM)
                     i_clamp = (v_pin - _ESD_CLAMP_V) / r_lim * 1000.0
                     if i_clamp <= _CLAMP_LIMIT_MA:
                         continue
@@ -214,33 +227,48 @@ def _build_contracts(board: BoardIR, fw: FirmwareIR,
     # -- boot-strap (Reset / Boot) ---------------------------------------
     for row in rows:
         spec = row.pin_spec
-        if spec is None:
-            continue
         ctx = row.ctx
-        name = str(getattr(spec, 'name', ctx.pin_name) or '').upper()
-        bc = str(getattr(spec, 'boot_constraint', '') or '').upper()
-        strapping = str(getattr(spec, 'strapping', '') or '').strip()
+        name = str((getattr(spec, 'name', ctx.pin_name) if spec is not None else ctx.pin_name) or '').upper()
+        is_boot0 = name == 'BOOT0' or 'BOOT0' in str(ctx.pin_name or '').upper()
+        is_stm32 = (
+            'STM32' in str(row.mcu.value or '').upper()
+            or 'STM32' in str(getattr(row.chip, 'family', '') or '').upper()
+            or 'STM32' in str(getattr(row.chip, 'part_number', '') or '').upper()
+        )
+        if spec is None and not (is_boot0 and is_stm32):
+            continue
+        bc = str(getattr(spec, 'boot_constraint', '') or '').upper() if spec is not None else ''
+        strapping = str(getattr(spec, 'strapping', '') or '').strip() if spec is not None else ''
         has_strap = bool(strapping)
         pullup = ctx.ext_pullup_ohm is not None
         pulldown = ctx.ext_pulldown_ohm is not None
+        intent = row.intent
+        mode = intent.mode if intent is not None else 'UNKNOWN'
         expected: Optional[str] = None
+        severity = 'SMOKE'
         v_pin = 0.0
         detail = ''
-        if name == 'BOOT0' and pullup:
+        if is_boot0 and pullup:
             if _net_has_jumper(board, ctx.net_name):
                 continue
             expected, v_pin = 'LOW', float(ctx.ext_pullup_rail_v or 3.3)
             detail = f'BOOT0 ext pull-up {ctx.ext_pullup_ohm} Ohm at reset'
-        elif has_strap and bc == 'PUP' and 'DOWNLOAD' in strapping.upper() and pulldown:
-            expected, v_pin = 'HIGH', 0.0
-            detail = f'{name} ext pulldown {ctx.ext_pulldown_ohm} Ohm at reset'
+        elif has_strap and bc == 'PUP' and 'DOWNLOAD' in strapping.upper():
+            if pulldown:
+                expected, v_pin = 'HIGH', 0.0
+                detail = f'{name} ext pulldown {ctx.ext_pulldown_ohm} Ohm at reset'
+            elif mode == 'OUTPUT_PP' and intent is not None and intent.active_polarity == 'LOW':
+                expected, v_pin = 'HIGH', 0.0
+                detail = f'{name} firmware drives OUTPUT_PP LOW during reset strap'
         elif has_strap and (name in ('GPIO12', 'MTDI') or 'INTERNAL LDO' in strapping.upper()) and pullup:
             expected, v_pin = 'LOW', float(ctx.ext_pullup_rail_v or 3.3)
             detail = f'{name} ext pull-up {ctx.ext_pullup_ohm} Ohm at reset'
         elif has_strap and bc == 'PUP' and pulldown:
+            severity = 'WARN'
             expected, v_pin = 'HIGH', 0.0
             detail = f'{name} expects HIGH (PUP) but ext pulldown present'
         elif has_strap and bc == 'PDOWN' and pullup and name in ('GPIO15', 'GPIO45', 'GPIO46', 'GPIO8', 'GPIO9'):
+            severity = 'WARN'
             expected, v_pin = 'LOW', float(ctx.ext_pullup_rail_v or 3.3)
             detail = f'{name} expects LOW (PDOWN) but ext pull-up present'
         if expected is None:
@@ -248,7 +276,7 @@ def _build_contracts(board: BoardIR, fw: FirmwareIR,
         contracts.append(_Contract(
             kind='bootstrap',
             rule='FW_HW_BOOTSTRAP_BRICK',
-            severity='SMOKE',
+            severity=severity,
             component_id=row.mcu.ref,
             pin_name=ctx.pin_name,
             net_name=ctx.net_name or '',
@@ -384,7 +412,11 @@ def _z3_check(z3: Any, contract: _Contract) -> Optional[Tuple[bool, Dict[str, An
             solver.add(over_limit == contract.pin_over_limit)
             solver.add(ext_driver == contract.external_driver)
             solver.add(var(state, 'v_pin') >= var(state, 'v_domain'))
-            solver.add(var(state, 'v_pin') <= var(state, 'v_rail'))
+            solver.add(var(state, 'v_pin') <= z3.If(
+                var(state, 'v_rail') >= var(state, 'v_domain'),
+                var(state, 'v_rail'),
+                var(state, 'v_domain'),
+            ))
             solver.add(var(state, 'driven') == True)  # noqa: E712
             solver.add(z3.Or(
                 z3.And(var(state, 'driven'), rail_high),

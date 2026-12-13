@@ -333,6 +333,96 @@ class RunCoverifyEndToEndTests(unittest.TestCase):
         with self.assertRaises(InputError):
             run_coverify(self.tmp / 'missing.kicad_sch', self.ioc)
 
+    def test_smt_parity_switched_rail_pullup_and_low_rail_external_driver(self):
+        from smokecheck.ir.board_ir import BoardIR, McuIR, PinElectricalContext, PowerSwitchIR
+        from smokecheck.ir.firmware_ir import FeatureFlags, FirmwareIR, FirmwarePinIntent
+        from smokecheck.ir.silicon_ir import SiliconChipSpec, SiliconPinSpec
+        from smokecheck.silicon_db.loader import get_silicon_db
+        from smokecheck.verifiers.cross_rules import run_cross_rules
+        from smokecheck.verifiers.state_smt import solve_4state_contracts
+
+        # P0-2a: pull-up sits on the switched rail itself + safe ANALOG sleep -> clean
+        b_sw = BoardIR(
+            name='sw',
+            mcus=[McuIR(ref='U1', value='STM32F405RGT6', pin_contexts={
+                'PA0': PinElectricalContext(
+                    mcu_ref='U1', pin_name='PA0', pin_number='0', net_name='EN',
+                ),
+                'PA1': PinElectricalContext(
+                    mcu_ref='U1', pin_name='PA1', pin_number='1', net_name='SIG',
+                    vdd_domain_v=3.3, ext_pullup_ohm=4700, ext_pullup_rail_v=3.3,
+                    ext_pullup_ref='R1', connected_ic_pins=['U2.IN'],
+                    connected_ic_series_r={'U2': 0.0},
+                ),
+            })],
+            power_switches=[PowerSwitchIR(regulator_ref='U3', en_net='EN',
+                                          out_rail='3V3_SW', out_voltage_v=3.3, load_ics=['U2'])],
+        )
+        f_sw = FirmwareIR(
+            source_kind='ioc',
+            source_files=('a.ioc',),
+            pins={'PA1': FirmwarePinIntent(pin_name='PA1', source_loc='a.ioc:1',
+                                           mode='OUTPUT_PP', sleep_mode='ANALOG')},
+            features=FeatureFlags(low_power_modes=('stop',)),
+        )
+        self.assertEqual(run_cross_rules(b_sw, f_sw).findings, [])
+        res_sw_builtin, _ = solve_4state_contracts(b_sw, f_sw, backend='builtin')
+        self.assertEqual(res_sw_builtin, [])
+        res_sw_auto, _ = solve_4state_contracts(b_sw, f_sw, backend='auto')
+        self.assertEqual(res_sw_auto, [])
+
+        # P0-2b: external PP driver with ext_pullup_rail_v < vdd_domain_v must NOT drop in Z3
+        b_ext = BoardIR(
+            name='ext',
+            mcus=[McuIR(ref='U1', value='STM32F405RGT6', pin_contexts={
+                'PA2': PinElectricalContext(
+                    mcu_ref='U1', pin_name='PA2', pin_number='2', net_name='BUS',
+                    vdd_domain_v=3.3, ext_pullup_ohm=10000, ext_pullup_rail_v=1.8,
+                    external_pp_driver=True,
+                ),
+            })],
+        )
+        f_ext = FirmwareIR(
+            source_kind='ioc',
+            source_files=('a.ioc',),
+            pins={'PA2': FirmwarePinIntent(pin_name='PA2', source_loc='a.ioc:2', mode='OUTPUT_PP')},
+        )
+        res_ext_z3, _ = solve_4state_contracts(b_ext, f_ext, backend='auto')
+        self.assertEqual([f.rule for f in res_ext_z3], ['FW_HW_PP_CONTENTION'])
+
+        # P0-1 + P1-6: real STM32F405RGT6 BOOT0 brick + WARN severity for GPIO15 strap
+        db = get_silicon_db()
+        stm_spec = db.lookup_chip('STM32F405RGT6')
+        b_boot = BoardIR(
+            name='boot',
+            mcus=[McuIR(ref='U1', value='STM32F405RGT6', silicon_spec=stm_spec, pin_contexts={
+                'BOOT0': PinElectricalContext(
+                    mcu_ref='U1', pin_name='BOOT0', pin_number='60', net_name='BOOT0',
+                    ext_pullup_ohm=10000, ext_pullup_rail_v=3.3, ext_pullup_ref='R9',
+                ),
+            })],
+        )
+        res_boot, _ = solve_4state_contracts(b_boot, FirmwareIR(source_kind='ioc', source_files=('a.ioc',)), stm_spec, backend='builtin')
+        self.assertEqual([f.rule for f in res_boot], ['FW_HW_BOOTSTRAP_BRICK'])
+
+        esp_spec = SiliconChipSpec(
+            part_number='ESP32-TEST', family='ESP32', vendor='Espressif',
+            vdd_nominal_v=3.3, vdd_max_v=3.6,
+            pins={'GPIO15': SiliconPinSpec(name='GPIO15', boot_constraint='PUP', strapping='UART0 log')},
+            source_license='test', source_commit='test',
+        )
+        b_warn = BoardIR(
+            name='warn',
+            mcus=[McuIR(ref='U1', value='ESP32', silicon_spec=esp_spec, pin_contexts={
+                'GPIO15': PinElectricalContext(
+                    mcu_ref='U1', pin_name='GPIO15', pin_number='23', net_name='GPIO15',
+                    ext_pulldown_ohm=10000,
+                ),
+            })],
+        )
+        res_warn, _ = solve_4state_contracts(b_warn, FirmwareIR(source_kind='espidf', source_files=('main.c',)), esp_spec, backend='builtin')
+        self.assertEqual([(f.rule, f.severity) for f in res_warn], [('FW_HW_BOOTSTRAP_BRICK', 'WARN')])
+
 
 if __name__ == '__main__':
     unittest.main()

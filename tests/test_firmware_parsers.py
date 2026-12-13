@@ -175,6 +175,60 @@ class DtsAndEspIdfTests(TmpCase):
             ir = parse_espidf(d)
             self.assertIsInstance(ir, FirmwareIR)
 
+    def test_dts_malformed_ref_non_utf8_ioc_hyphen_and_espidf_fixes(self):
+        from smokecheck.parsers.fw_dts import parse_dts
+
+        bad_dts = self.write('bad_ref.dts', '/dts-v1/;\n/ { foo = &; };\n')
+        with self.assertRaises(InputError):
+            parse_dts(bad_dts)
+
+        raw_dts = self.tmp / 'bad_enc.dts'
+        raw_dts.write_bytes(b'/dts-v1/;\n/* \xff\xfe */\n/ {};\n')
+        with self.assertRaises(InputError):
+            parse_dts(raw_dts)
+
+        path_ref_dts = self.write('path_ref.dts', '/dts-v1/;\n/ { pinctrl = &{/soc/pinmux}; };\n')
+        self.assertIsInstance(parse_dts(path_ref_dts), FirmwareIR)
+
+        # CubeMX hyphenated pin keys
+        ioc = self.write(
+            'hyphen.ioc',
+            'Mcu.UserName=STM32F405RGTx\n'
+            'PH0-OSC_IN.Signal=RCC_OSC_IN\n'
+            'PB8-BOOT0.Signal=GPIO_Input\n'
+            'PB8-BOOT0.GPIO_PuPd=GPIO_NOPULL\n',
+        )
+        ir_ioc = parse_ioc(ioc)
+        self.assertIn('PH0', ir_ioc.pins)
+        self.assertIn('PB8', ir_ioc.pins)
+
+        # Multi-file ESP-IDF I2C targets + MISO INPUT + .enable_internal_pullup
+        esp_dir = self.tmp / 'esp_multi'
+        (esp_dir / 'main').mkdir(parents=True)
+        (esp_dir / 'sdkconfig').write_text('CONFIG_IDF_TARGET="esp32"\n', encoding='utf-8')
+        (esp_dir / 'main' / 'main.c').write_text(
+            'i2c_master_bus_config_t bus_cfg = {\n'
+            '  .sda_io_num = GPIO_NUM_21,\n'
+            '  .scl_io_num = GPIO_NUM_22,\n'
+            '  .flags.enable_internal_pullup = true,\n'
+            '};\n'
+            'spi_bus_config_t spi_cfg = {\n'
+            '  .sclk_io_num = GPIO_NUM_18,\n'
+            '  .mosi_io_num = GPIO_NUM_23,\n'
+            '  .miso_io_num = GPIO_NUM_34,\n'
+            '};\n',
+            encoding='utf-8',
+        )
+        (esp_dir / 'main' / 'imu.c').write_text(
+            'void init_imu(void) { i2c_master_write_to_device(0, 0x68, buf, 1, 10); }\n',
+            encoding='utf-8',
+        )
+        ir_esp = parse_espidf(esp_dir)
+        self.assertEqual(ir_esp.pins['GPIO34'].mode, 'INPUT')
+        self.assertEqual(ir_esp.pins['GPIO21'].pull, 'UP')
+        i2c_bus = next(b for b in ir_esp.buses if b.bus_type == 'I2C')
+        self.assertEqual(i2c_bus.i2c_targets_7bit, (0x68,))
+
 
 if __name__ == '__main__':
     unittest.main()

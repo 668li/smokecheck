@@ -603,5 +603,131 @@ class RealBoardCalibrationRegressionTests(unittest.TestCase):
         self.assertEqual(rules(run(b_esp, f_esp, esp_spec)), [])
 
 
+class RedTeamRound1RegressionTests(unittest.TestCase):
+    def test_p0_1_real_silicondb_stm32_boot0_pullup_bricks(self):
+        from smokecheck.silicon_db.loader import get_silicon_db
+        db = get_silicon_db()
+        spec = db.lookup_chip('STM32F405RGT6')
+        self.assertIsNotNone(spec)
+        self.assertIsNone(spec.get_pin('BOOT0'))
+        b = board([McuIR(
+            ref='U1', value='STM32F405RGT6', silicon_spec=spec,
+            pin_contexts={
+                'BOOT0': ctx(pin_name='BOOT0', pin_number='60', net='BOOT0',
+                             ext_pullup_ohm=10000, ext_pullup_rail_v=3.3, ext_pullup_ref='R9'),
+            },
+        )])
+        f = fw()
+        res = run(b, f, spec)
+        self.assertEqual(rules(res), ['FW_HW_BOOTSTRAP_BRICK'])
+
+    def test_p0_4_multi_sensor_i2c_flags_second_sensor_drift(self):
+        b = board([mcu([ctx(
+            pin_name='PB6', net='I2C1_SCL',
+            ext_pullup_ohm=4700, ext_pullup_rail_v=3.3,
+            hardware_i2c_addr_7bit=0x76, hardware_i2c_sensor='BME280',
+            hardware_i2c_sensors=[(0x76, 'BME280'), (0x69, 'MPU6050')],
+        )])])
+        f = fw(
+            {'PB6': intent(pin_name='PB6', mode='AF_OD', af='I2C1_SCL')},
+            buses=[BusConfig(bus_type='I2C', instance='I2C1', pins={'scl': 'PB6'},
+                             speed_hz=100000, i2c_targets_7bit=(0x76, 0x68))],
+        )
+        res = run(b, f)
+        self.assertEqual(rules(res), ['FW_HW_I2C_ADDR_DRIFT'])
+        self.assertIn('0x69', res.findings[0].message)
+
+    def test_p0_5_branch_resistor_does_not_suppress_backpower(self):
+        from smokecheck.ir.board_ir import _Extractor
+        comps = [
+            ComponentIR(ref='U1', value='STM32F405RGT6', lib_id='MCU_ST_STM32F4:STM32F405RGTx',
+                        pins=[PinIR('1', 'PA1', 'bidirectional', 'SPI_MOSI'),
+                              PinIR('2', 'PA2', 'output', 'SENS_EN')]),
+            ComponentIR(ref='U2', value='IMU', lib_id='Sensor:MPU6050',
+                        pins=[PinIR('1', 'DI', 'input', 'SPI_MOSI')]),
+            ComponentIR(ref='R99', value='10k', lib_id='Device:R',
+                        pins=[PinIR('1', '~', 'passive', 'SPI_MOSI'),
+                              PinIR('2', '~', 'passive', 'LED_ANODE')]),
+        ]
+        extracted = _Extractor(None, {}, comps, None).extract_mcus()
+        pa1_ctx = extracted[0].pin_contexts['PA1']
+        self.assertEqual(pa1_ctx.connected_ic_series_r.get('U2'), 0.0)
+        self.assertIsNone(pa1_ctx.series_r_ohm)
+
+        b = board(
+            [mcu([
+                ctx(pin_name='PA1', net='SPI_MOSI',
+                    series_r_ohm=None,
+                    connected_ic_pins=['U2.DI'],
+                    connected_ic_series_r={'U2': 0.0, 'U3': 10000.0}),
+                ctx(pin_name='PA2', pin_number='2', net='SENS_EN'),
+            ])],
+            switches=[PowerSwitchIR(regulator_ref='U4', en_net='SENS_EN',
+                                    out_rail='3V3_SW', out_voltage_v=3.3, load_ics=['U2'])],
+        )
+        f = fw({'PA1': intent(pin_name='PA1', mode='OUTPUT_PP')},
+               features=FeatureFlags(low_power_modes=('stop',)))
+        self.assertEqual(rules(run(b, f)), ['FW_HW_BACKPOWER_SLEEP'])
+
+    def test_p0_6_adc_direct_rail_tie_and_missing_vdd_domain_divider(self):
+        esp_spec = chip([SiliconPinSpec(name='GPIO34', five_v_tolerant=False, max_v=3.6)],
+                        family='ESP32', vendor='Espressif')
+        b_direct = board([mcu([ctx(pin_name='PA0', net='+5V', vdd_domain_v=3.3)])])
+        b_direct = BoardIR(name='t', rails={'+5V': 5.0}, mcus=b_direct.mcus)
+        f_direct = fw({'PA0': intent(pin_name='PA0', mode='ANALOG', af='ADC1_IN0')})
+        self.assertEqual(rules(run(b_direct, f_direct)), ['FW_HW_ADC_OVERDRIVE'])
+
+        b_div = board([mcu([ctx(
+            pin_name='GPIO34', net='BAT_DIV', vdd_domain_v=None,
+            divider_voltage_v=6.0, divider_source_v=12.0,
+            divider_top_r_ohm=10000, divider_bot_r_ohm=10000,
+        )], spec=esp_spec)])
+        f_div = fw({'GPIO34': intent(pin_name='GPIO34', mode='ANALOG')})
+        self.assertIn('FW_HW_ADC_OVERDRIVE', rules(run(b_div, f_div, esp_spec)))
+
+    def test_p1_1_2_3_4_regressions(self):
+        # P1-1: 5V_EN enable signal net is not a power rail
+        b_en = board([mcu([ctx(pin_name='PA1', net='5V_EN')])])
+        f_en = fw({'PA1': intent(pin_name='PA1', mode='OUTPUT_PP')})
+        self.assertEqual(rules(run(b_en, f_en)), [])
+
+        # P1-2: 32.768 kHz LSE crystal alongside 8 MHz HSE crystal must not trigger HSE drift
+        b_xtal = board([mcu([
+            ctx(pin_name='PB6', net='I2C_SCL'),
+            ctx(pin_name='PH0', net='OSC_IN', crystal_freq_hz=8_000_000.0, crystal_ref='Y1'),
+            ctx(pin_name='PC14', net='OSC32_IN', crystal_freq_hz=32_768.0, crystal_ref='Y2'),
+        ])])
+        f_xtal = fw(clock=ClockConfig(hse_enabled=True, hse_freq_hz=8_000_000.0, source_loc='app.ioc:1'))
+        self.assertEqual(rules(run(b_xtal, f_xtal)), [])
+
+        # Missing crystal attaches to HSE placeholder, not PB6
+        b_no_xtal = board([mcu([ctx(pin_name='PB6', net='I2C_SCL')])])
+        res_no_xtal = run(b_no_xtal, f_xtal)
+        self.assertEqual(rules(res_no_xtal), ['FW_HW_HSE_CLOCK_DRIFT'])
+        self.assertEqual(res_no_xtal.findings[0].pin_name, 'HSE')
+
+        # P1-3: safe 5V -> 2.5V divider does not false-trigger Trigger A PP contention
+        b_div = board([mcu([ctx(
+            pin_name='PA2', net='DIV_MID', vdd_domain_v=3.3,
+            ext_pullup_ohm=10000, ext_pullup_rail_v=5.0,
+            ext_pulldown_ohm=10000, divider_voltage_v=2.5,
+        )])])
+        f_div = fw({'PA2': intent(pin_name='PA2', mode='OUTPUT_PP')})
+        self.assertNotIn('FW_HW_PP_CONTENTION', rules(run(b_div, f_div)))
+
+        # P1-4: Wi-Fi + ADC2_CHANNEL note flags ESP32 pinmux
+        esp_spec = chip([
+            SiliconPinSpec(name='GPIO13', adc_unit=2, adc_channels=('ADC2_CH4',),
+                           five_v_tolerant=False, max_v=3.6),
+        ], family='ESP32', vendor='Espressif')
+        b_adc2 = board([mcu([ctx(pin_name='GPIO13', net='SENS_ADC')], spec=esp_spec)])
+        f_adc2 = FirmwareIR(
+            source_kind='espidf', source_files=('main.c',),
+            features=FeatureFlags(wifi_enabled=True, source_loc='main.c:1'),
+            notes=['ADC2_CHANNEL_4 configured at main.c:12'],
+        )
+        self.assertEqual(rules(run(b_adc2, f_adc2, esp_spec)), ['FW_HW_PINMUX_ILLEGAL'])
+
+
 if __name__ == '__main__':
     unittest.main()

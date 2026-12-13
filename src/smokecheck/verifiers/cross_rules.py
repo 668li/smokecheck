@@ -17,6 +17,7 @@ of guessing.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, replace
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -25,6 +26,7 @@ from ..ir.board_ir import (
     McuIR,
     PinElectricalContext,
     _is_ground_net,
+    _net_voltage,
 )
 from ..ir.firmware_ir import FirmwareIR, FirmwarePinIntent
 from ..ir.findings import CoVerifyResult, CrossLayerFinding, ProofWitness
@@ -267,11 +269,9 @@ def _pin_is_ground_or_rail(board: BoardIR, net: Optional[str]) -> Optional[str]:
         return None
     if _is_ground_net(net):
         return 'GND'
-    if net in board.rails and math.isfinite(board.rails[net]):
-        return f'{net} ({board.rails[net]:.3g} V rail)'
-    upper = net.upper()
-    if upper.startswith(('+', 'VDD', 'VCC', '3V3', '5V')):
-        return f'{net} (power rail)'
+    voltage = _net_voltage(net, board.rails)
+    if voltage is not None and math.isfinite(voltage) and voltage > 0.0:
+        return f'{net} ({voltage:.3g} V rail)'
     return None
 
 
@@ -306,9 +306,9 @@ def _rule_pp_contention(rows: Sequence[_PinRow]) -> List[CrossLayerFinding]:
         vdd = ctx.vdd_domain_v
         triggers: List[str] = []
 
-        if mode in _PP_MODES and rail is not None and vdd is not None and rail > vdd + 0.3:
+        if mode in _PP_MODES and eff_rail is not None and vdd is not None and eff_rail > vdd + 0.3:
             triggers.append(
-                f'A: push-pull ({mode}) output fights a {rail:.3g} V pull-up above '
+                f'A: push-pull ({mode}) output fights a {eff_rail:.3g} V pull-up above '
                 f'VDD {vdd:.3g} V + 0.3 V')
         if row.pin_spec is not None and getattr(row.pin_spec, 'five_v_tolerant', None) is False \
                 and eff_rail is not None:
@@ -321,19 +321,21 @@ def _rule_pp_contention(rows: Sequence[_PinRow]) -> List[CrossLayerFinding]:
 
         if not triggers:
             continue
+        shown_rail = eff_rail if eff_rail is not None else rail
         current_ma = None
-        if rail is not None and ctx.ext_pullup_ohm:
-            current_ma = (rail - (vdd or 0.0)) / ctx.ext_pullup_ohm * 1000.0
+        if shown_rail is not None and ctx.ext_pullup_ohm and ctx.divider_voltage_v is None:
+            current_ma = (shown_rail - (vdd or 0.0)) / ctx.ext_pullup_ohm * 1000.0
         calc = (
-            f'V_pull={rail if rail is not None else "n/a"} V, V_domain='
+            f'V_pull={shown_rail if shown_rail is not None else "n/a"} V, V_domain='
             f'{vdd if vdd is not None else "n/a"} V'
         )
         if current_ma is not None:
             calc += f', I_pullup=(V_pull-V_domain)/R_pu={current_ma:.2f} mA'
-            calc += f'; margin = V_pull - (V_domain + 0.3) = {rail - ((vdd or 0.0) + 0.3):.2f} V'
+        if shown_rail is not None and vdd is not None:
+            calc += f'; margin = V_pull - (V_domain + 0.3) = {shown_rail - (vdd + 0.3):.2f} V'
         states = _default_states(
-            active=(f'PP {mode}, external pull-up {rail:.3g} V > VDD {vdd:.3g} V + 0.3 V'
-                    if rail is not None and vdd is not None else f'PP {mode}'),
+            active=(f'PP {mode}, external pull-up {shown_rail:.3g} V > VDD {vdd:.3g} V + 0.3 V'
+                    if shown_rail is not None and vdd is not None else f'PP {mode}'),
             sleep='PP output still driven / pull-up still energised')
         sink.add(_finding(
             row, _RULE_PP_CONTENTION, 'SMOKE',
@@ -424,7 +426,13 @@ def _rule_backpower_sleep(rows: Sequence[_PinRow], board: BoardIR,
                 else:
                     v_pin = float(row.ctx.vdd_domain_v) if row.ctx.vdd_domain_v is not None else 3.3
                     source = f'PP output driven from VDD {v_pin:.3g} V'
-                r_lim = max(float(row.ctx.series_r_ohm or 0.0), _MIN_SERIES_OHM)
+                load_series = [
+                    row.ctx.connected_ic_series_r[ref]
+                    for ref in (refs & load_set)
+                    if ref in getattr(row.ctx, 'connected_ic_series_r', {})
+                ]
+                r_series = min(load_series) if load_series else float(row.ctx.series_r_ohm or 0.0)
+                r_lim = max(r_series, _MIN_SERIES_OHM)
                 i_clamp = (v_pin - _ESD_CLAMP_V) / r_lim * 1000.0
                 if i_clamp <= _CLAMP_LIMIT_MA:
                     continue
@@ -545,13 +553,19 @@ def _rule_bootstrap_brick(rows: Sequence[_PinRow], board: BoardIR) -> List[Cross
     sink = _Findings()
     for row in rows:
         spec = row.pin_spec
-        if spec is None:
-            continue
         ctx = row.ctx
         intent = row.intent
-        name = _norm(getattr(spec, 'name', ctx.pin_name))
-        boot_constraint = _norm(getattr(spec, 'boot_constraint', ''))
-        strapping = _norm(getattr(spec, 'strapping', ''))
+        name = _norm(getattr(spec, 'name', ctx.pin_name) if spec is not None else ctx.pin_name)
+        is_boot0 = name == 'BOOT0' or 'BOOT0' in _norm(ctx.pin_name)
+        is_stm32 = (
+            'STM32' in _norm(row.mcu.value)
+            or 'STM32' in _norm(getattr(row.chip, 'family', ''))
+            or 'STM32' in _norm(getattr(row.chip, 'part_number', ''))
+        )
+        if spec is None and not (is_boot0 and is_stm32):
+            continue
+        boot_constraint = _norm(getattr(spec, 'boot_constraint', '')) if spec is not None else ''
+        strapping = _norm(getattr(spec, 'strapping', '')) if spec is not None else ''
         pullup = ctx.ext_pullup_ohm is not None
         pulldown = ctx.ext_pulldown_ohm is not None
         mode = intent.mode if intent is not None else 'UNKNOWN'
@@ -561,7 +575,6 @@ def _rule_bootstrap_brick(rows: Sequence[_PinRow], board: BoardIR) -> List[Cross
         fix = ''
         evidence = ''
 
-        is_boot0 = name == 'BOOT0' or 'BOOT0' in _norm(ctx.pin_name)
         has_strap = bool(strapping.strip())
         if is_boot0:
             if pullup and not _net_has_jumper(board, ctx.net_name):
@@ -695,6 +708,12 @@ def _supports_af_normalized(chip: Any, spec: Any, pin_name: str, af: str) -> Opt
 def _rule_pinmux_illegal(rows: Sequence[_PinRow], board: BoardIR,
                          fw: FirmwareIR) -> List[CrossLayerFinding]:
     sink = _Findings()
+    adc2_notes: Dict[str, str] = {}
+    if fw.features.wifi_enabled is True:
+        for note in getattr(fw, 'notes', ()) or ():
+            match = re.search(r'\bADC2_CHANNEL_(\d+)\s+configured\s+at\s+(\S+)', str(note))
+            if match:
+                adc2_notes.setdefault(f'ADC2_CH{int(match.group(1))}', match.group(2))
     for row in rows:
         ctx = row.ctx
         intent = row.intent
@@ -712,13 +731,24 @@ def _rule_pinmux_illegal(rows: Sequence[_PinRow], board: BoardIR,
                 problems.append(
                     f'AF "{af}" is not available on {ctx.pin_name} in the silicon spec')
 
-        if fw.features.wifi_enabled is True and spec is not None \
-                and getattr(spec, 'adc_unit', None) == 2 and (
+        if fw.features.wifi_enabled is True and spec is not None:
+            spec_channels = {
+                _norm(ch) for ch in (getattr(spec, 'adc_channels', ()) or ())
+            }
+            matched_adc2_note = next(
+                ((ch_tok, loc) for ch_tok, loc in adc2_notes.items() if ch_tok in spec_channels),
+                None,
+            )
+            if matched_adc2_note is not None:
+                problems.append(
+                    f'{matched_adc2_note[0]} ({matched_adc2_note[1]}) cannot be used while '
+                    f'Wi-Fi is enabled on this ESP32 silicon')
+            elif getattr(spec, 'adc_unit', None) == 2 and (
                     mode == 'ANALOG'
                     or (af and 'ADC' in _norm(af))
                     or (intent is not None and 'ADC' in _norm(intent.mode))):
-            problems.append(
-                'ADC2 cannot be used while Wi-Fi is enabled on this ESP32 silicon')
+                problems.append(
+                    'ADC2 cannot be used while Wi-Fi is enabled on this ESP32 silicon')
 
         if spec is not None and getattr(spec, 'input_only', False):
             if mode in _DRIVE_MODES or (intent is not None and intent.pull in ('UP', 'DOWN')):
@@ -758,8 +788,9 @@ def _rule_pinmux_illegal(rows: Sequence[_PinRow], board: BoardIR,
 
 # ---------------------------------------------------------------- rule 6
 
-def _rule_adc_overdrive(rows: Sequence[_PinRow]) -> List[CrossLayerFinding]:
+def _rule_adc_overdrive(rows: Sequence[_PinRow], board: Optional[BoardIR] = None) -> List[CrossLayerFinding]:
     sink = _Findings()
+    rails = board.rails if board is not None else {}
     for row in rows:
         ctx = row.ctx
         intent = row.intent
@@ -770,7 +801,7 @@ def _rule_adc_overdrive(rows: Sequence[_PinRow]) -> List[CrossLayerFinding]:
         calc_bits: List[str] = []
         limit = _max_v(ctx, spec)
 
-        if ctx.divider_voltage_v is not None and ctx.vdd_domain_v is not None:
+        if ctx.divider_voltage_v is not None:
             divider_v = float(ctx.divider_voltage_v)
             if limit is not None and divider_v > limit:
                 problems.append(
@@ -787,12 +818,20 @@ def _rule_adc_overdrive(rows: Sequence[_PinRow]) -> List[CrossLayerFinding]:
                     f'firmware drives the divider node as {mode} instead of ANALOG/INPUT')
 
         adc_mode = mode == 'ANALOG' or (af is not None and 'ADC' in _norm(af))
-        if adc_mode and ctx.divider_voltage_v is None and ctx.ext_pullup_rail_v is not None \
-                and limit is not None and ctx.ext_pullup_rail_v > limit:
-            problems.append(
-                f'ADC pin is pulled to {ctx.ext_pullup_rail_v:.3g} V > limit {limit:.3g} V')
-            calc_bits.append(
-                f'V_pull={ctx.ext_pullup_rail_v:.3g} V > max_v/limit {limit:.3g} V')
+        if adc_mode and ctx.divider_voltage_v is None:
+            direct_rail_v = _net_voltage(ctx.net_name, rails) if ctx.net_name else None
+            if direct_rail_v is not None and limit is not None and direct_rail_v > limit:
+                problems.append(
+                    f'ADC pin is wired directly to {ctx.net_name} ({direct_rail_v:.3g} V) '
+                    f'> limit {limit:.3g} V')
+                calc_bits.append(
+                    f'V_net={direct_rail_v:.3g} V > max_v/limit {limit:.3g} V')
+            elif ctx.ext_pullup_rail_v is not None and limit is not None \
+                    and ctx.ext_pullup_rail_v > limit:
+                problems.append(
+                    f'ADC pin is pulled to {ctx.ext_pullup_rail_v:.3g} V > limit {limit:.3g} V')
+                calc_bits.append(
+                    f'V_pull={ctx.ext_pullup_rail_v:.3g} V > max_v/limit {limit:.3g} V')
 
         if not problems:
             continue
@@ -820,8 +859,10 @@ def _rule_i2c_addr_drift(rows: Sequence[_PinRow], fw: FirmwareIR) -> List[CrossL
     bus_index = _bus_index(fw)
     for row in rows:
         ctx = row.ctx
-        hw_addr = ctx.hardware_i2c_addr_7bit
-        if hw_addr is None:
+        sensors = list(getattr(ctx, 'hardware_i2c_sensors', ()) or ())
+        if not sensors and ctx.hardware_i2c_addr_7bit is not None:
+            sensors = [(ctx.hardware_i2c_addr_7bit, ctx.hardware_i2c_sensor or '')]
+        if not sensors:
             continue
         bus = _i2c_bus_for(row, bus_index)
         if bus is None:
@@ -835,28 +876,32 @@ def _rule_i2c_addr_drift(rows: Sequence[_PinRow], fw: FirmwareIR) -> List[CrossL
         if bus is None:
             continue
         targets = tuple(getattr(bus, 'i2c_targets_7bit', ()) or ())
-        if not targets or hw_addr in targets:
+        if not targets:
             continue
-        fix = ('Align the firmware I2C address with the hardware strap: set the '
-               'sensor ADDR/AD0 pin or update the driver address constant.')
-        if (hw_addr << 1) in targets or hw_addr in {target >> 1 for target in targets}:
-            fix += (' The 8-bit HAL address (7-bit addr << 1) matches the hardware; '
-                    'this is the classic 7-bit vs 8-bit shift mistake.')
-        calc = (f'hardware 7-bit address 0x{hw_addr:02X} not in firmware targets '
-                f'{[hex(t) for t in targets]}')
-        sink.add(_finding(
-            row, _RULE_I2C_ADDR, 'SMOKE',
-            'hardware strap address (AD0/SDO/ADDR) must be one of bus.i2c_targets_7bit',
-            (f'I2C address drift: schematic strap sets 0x{hw_addr:02X} but firmware '
-             f'only probes {", ".join("0x%02X" % t for t in targets)} on '
-             f'{getattr(bus, "instance", "I2C")}.'),
-            fix,
-            _witness(_hw_loc(row),
-                     f'{_fw_loc(row.intent)} bus={getattr(bus, "instance", "?")} '
-                     f'targets={[hex(t) for t in targets]}',
-                     _sil_fact(row, extra=f'hardware_i2c_addr_7bit=0x{hw_addr:02X}'),
-                     calc, _default_states('address mismatch while probing')),
-        ))
+        for hw_addr, hw_sensor in sensors:
+            if hw_addr in targets:
+                continue
+            fix = ('Align the firmware I2C address with the hardware strap: set the '
+                   'sensor ADDR/AD0 pin or update the driver address constant.')
+            if (hw_addr << 1) in targets or hw_addr in {target >> 1 for target in targets}:
+                fix += (' The 8-bit HAL address (7-bit addr << 1) matches the hardware; '
+                        'this is the classic 7-bit vs 8-bit shift mistake.')
+            label = f' ({hw_sensor})' if hw_sensor else ''
+            calc = (f'hardware 7-bit address 0x{hw_addr:02X}{label} not in firmware targets '
+                    f'{[hex(t) for t in targets]}')
+            sink.add(_finding(
+                row, _RULE_I2C_ADDR, 'SMOKE',
+                'hardware strap address (AD0/SDO/ADDR) must be one of bus.i2c_targets_7bit',
+                (f'I2C address drift: schematic strap{label} sets 0x{hw_addr:02X} but firmware '
+                 f'only probes {", ".join("0x%02X" % t for t in targets)} on '
+                 f'{getattr(bus, "instance", "I2C")}.'),
+                fix,
+                _witness(_hw_loc(row),
+                         f'{_fw_loc(row.intent)} bus={getattr(bus, "instance", "?")} '
+                         f'targets={[hex(t) for t in targets]}',
+                         _sil_fact(row, extra=f'hardware_i2c_addr_7bit=0x{hw_addr:02X}'),
+                         calc, _default_states('address mismatch while probing')),
+            ))
     return sink.items
 
 
@@ -897,6 +942,13 @@ def _rule_hse_clock_drift(rows: Sequence[_PinRow], board: BoardIR,
         if not ref:
             continue
         freq = row.ctx.crystal_freq_hz
+        pin_up = _norm(row.ctx.pin_name)
+        is_lse_rtc = (
+            (freq is not None and 20_000.0 <= float(freq) <= 100_000.0)
+            or pin_up in ('PC14', 'PC15', 'OSC32_IN', 'OSC32_OUT')
+        )
+        if is_lse_rtc:
+            continue
         if row.ctx.crystal_dnp:
             dnp.setdefault(ref, (freq, ref))
         elif freq is not None:
@@ -906,12 +958,11 @@ def _rule_hse_clock_drift(rows: Sequence[_PinRow], board: BoardIR,
     if not populated:
         if not dnp and _has_integrated_xtal_module(board, fw):
             return sink.items
-        # Report against the first MCU that owns the clock evidence.
+        # Report against a board-level HSE placeholder row on the first MCU.
         if not board.mcus:
             return sink.items
         mcu = board.mcus[0]
-        owners = [row for row in rows if row.mcu.ref == mcu.ref]
-        row = owners[0] if owners else _PinRow(mcu, _placeholder_ctx(mcu), None, None, None)
+        row = _PinRow(mcu, _placeholder_ctx(mcu), None, None, getattr(mcu, 'silicon_spec', None))
         dnp_note = ''
         if dnp:
             dnp_note = ' (only DNP crystals: ' + ', '.join(sorted(dnp)) + ')'
@@ -1163,7 +1214,7 @@ def run_cross_rules(board: BoardIR, fw: FirmwareIR, silicon: Any = None, *,
     findings.extend(_rule_double_no_pullup(rows, fw))
     findings.extend(_rule_bootstrap_brick(rows, board))
     findings.extend(_rule_pinmux_illegal(rows, board, fw))
-    findings.extend(_rule_adc_overdrive(rows))
+    findings.extend(_rule_adc_overdrive(rows, board))
     findings.extend(_rule_i2c_addr_drift(rows, fw))
     findings.extend(_rule_hse_clock_drift(rows, board, fw))
     findings.extend(_rule_bus_cap_load(rows, fw))

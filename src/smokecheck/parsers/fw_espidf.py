@@ -191,11 +191,33 @@ def _scan_c_files(
     notes: List[str],
 ) -> None:
     low_power = list(features.low_power_modes)
+    cleaned_sources: List[Tuple[str, str]] = []
+    project_i2c_targets: List[int] = []
+    per_file_i2c_targets: Dict[str, List[int]] = {}
 
     for path in code_files:
         raw = _read_text(path)
         clean = _strip_comments(raw)
         fname = path.name
+        cleaned_sources.append((fname, clean))
+        file_targets: List[int] = []
+        for m in re.finditer(r'\.device_address\s*=\s*(0[xX][0-9a-fA-F]+|\d+)', clean):
+            addr = _parse_int_literal(m.group(1))
+            if addr is not None and 0 <= addr <= 0x7F:
+                if addr not in file_targets:
+                    file_targets.append(addr)
+                if addr not in project_i2c_targets:
+                    project_i2c_targets.append(addr)
+        for m in re.finditer(r'\bi2c_master_(?:write_to_device|read_from_device|write_read_device|probe)\s*\([^,]+,\s*(0[xX][0-9a-fA-F]+|\d+)', clean):
+            addr = _parse_int_literal(m.group(1))
+            if addr is not None and 0 <= addr <= 0x7F:
+                if addr not in file_targets:
+                    file_targets.append(addr)
+                if addr not in project_i2c_targets:
+                    project_i2c_targets.append(addr)
+        per_file_i2c_targets[fname] = file_targets
+
+    for fname, clean in cleaned_sources:
 
         # 1. gpio_set_direction(pin, mode) & gpio_set_pull_mode(pin, pull)
         for m in re.finditer(r'\bgpio_set_direction\s*\(\s*([^,]+?)\s*,\s*([A-Z0-9_]+)\s*\)', clean):
@@ -250,14 +272,10 @@ def _scan_c_files(
                         )
 
         # 3. i2c_config_t / i2c_master_bus_config_t
-        i2c_targets: List[int] = []
-        for m in re.finditer(r'\.device_address\s*=\s*(0[xX][0-9a-fA-F]+|\d+)', clean):
-            addr = _parse_int_literal(m.group(1))
-            if addr is not None and 0 <= addr <= 0x7F and addr not in i2c_targets:
-                i2c_targets.append(addr)
-        for m in re.finditer(r'\bi2c_master_(?:write_to_device|read_from_device|write_read_device|probe)\s*\([^,]+,\s*(0[xX][0-9a-fA-F]+|\d+)', clean):
-            addr = _parse_int_literal(m.group(1))
-            if addr is not None and 0 <= addr <= 0x7F and addr not in i2c_targets:
+        file_targets = per_file_i2c_targets.get(fname, [])
+        i2c_targets = list(file_targets)
+        for addr in project_i2c_targets:
+            if addr not in i2c_targets:
                 i2c_targets.append(addr)
 
         for m in re.finditer(r'(?:i2c_config_t|i2c_master_bus_config_t)\s+(\w+)\s*=\s*\{(.*?)\};', clean, re.DOTALL):
@@ -268,6 +286,7 @@ def _scan_c_files(
             spd_m = re.search(r'\.clk_speed\s*=\s*([0-9_]+)', body)
             pu_sda = re.search(r'\.sda_pullup_en\s*=\s*([A-Za-z0-9_]+)', body)
             pu_scl = re.search(r'\.scl_pullup_en\s*=\s*([A-Za-z0-9_]+)', body)
+            pu_bus = re.search(r'\.enable_internal_pullup\s*=\s*([A-Za-z0-9_]+)', body)
             bus_pins: Dict[str, str] = {}
             for role, tok_m, pu_m in (('sda', sda_m, pu_sda), ('scl', scl_m, pu_scl)):
                 if not tok_m:
@@ -275,7 +294,8 @@ def _scan_c_files(
                 pin = _resolve_gpio_token(tok_m.group(1), defines)
                 if pin:
                     bus_pins[role] = pin
-                    pull = 'UP' if (pu_m and ('ENABLE' in pu_m.group(1) or pu_m.group(1) in ('1', 'true'))) else 'NONE'
+                    pu_eff = pu_m or pu_bus
+                    pull = 'UP' if (pu_eff and ('ENABLE' in pu_eff.group(1).upper() or pu_eff.group(1).lower() in ('1', 'true'))) else 'NONE'
                     pins[pin] = FirmwarePinIntent(
                         pin_name=pin,
                         source_loc=f'{fname}:{lineno}',
@@ -296,7 +316,8 @@ def _scan_c_files(
                 ))
 
         # 4. spi_bus_config_t (SPI / QSPI)
-        for m in re.finditer(r'spi_bus_config_t\s+(\w+)\s*=\s*\{(.*?)\};', clean, re.DOTALL):
+        spi_bus_matches = list(re.finditer(r'spi_bus_config_t\s+(\w+)\s*=\s*\{(.*?)\};', clean, re.DOTALL))
+        for m in spi_bus_matches:
             body = m.group(2)
             lineno = _find_lineno(clean, m.start())
             role_fields = {
@@ -315,14 +336,16 @@ def _scan_c_files(
                         bus_pins[role] = pin
             is_qspi = ('io2' in bus_pins or 'io3' in bus_pins)
             bus_type = 'QSPI' if is_qspi else 'SPI'
-            spd_m = re.search(r'\.clock_speed_hz\s*=\s*([0-9_]+)', clean)
+            spd_m = re.search(r'\.clock_speed_hz\s*=\s*([0-9_]+)', body)
+            if not spd_m and len(spi_bus_matches) == 1:
+                spd_m = re.search(r'\.clock_speed_hz\s*=\s*([0-9_]+)', clean)
             speed = int(spd_m.group(1).replace('_', '')) if spd_m else (40_000_000 if is_qspi else None)
             if bus_pins:
                 for role, pin in bus_pins.items():
                     pins[pin] = FirmwarePinIntent(
                         pin_name=pin,
                         source_loc=f'{fname}:{lineno}',
-                        mode='AF_PP',
+                        mode='INPUT' if role == 'miso' else 'AF_PP',
                         pull='NONE',
                         af_peripheral=f'{bus_type}_{role.upper()}',
                         bus_name=m.group(1),

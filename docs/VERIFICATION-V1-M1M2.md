@@ -1,7 +1,7 @@
 # SmokeCheck v1.0 (`feat/v1-coverify`) — M1 & M2 Verification Report
 
 > **Branch**: `feat/v1-coverify` (`master` frozen untouched at `956822a`)  
-> **Test Suite**: `python -X utf8 -m unittest discover -s tests -q` → **243 / 243 PASS** (`0` skipped, including real `z3-solver 5.5.0` 4-state SMT tests and mocked no-z3 fallback tests)  
+> **Test Suite**: `python -X utf8 -m unittest discover -s tests -q` → **251 / 251 PASS** (`0` skipped, including real `z3-solver 5.5.0` 4-state SMT tests, mocked no-z3 fallback tests, and Red-Team Round 1 P0/P1 regression tests)  
 > **Core Dependency Audit**: AST scan over all `.py` files under `src/smokecheck/` → **0 top-level non-stdlib imports** (only lazy `import z3` inside function scope in `src/smokecheck/verifiers/state_smt.py`).
 
 ---
@@ -60,3 +60,10 @@ Executed `run_coverify_with_context(..., smt=True, smt_backend='auto')` across a
 
 ### Empirical False Positive Rate (FPR)
 - Across **17** supported real boards (~450+ inspected MCU pins), **0** false-positive `SMOKE` or `WARN` findings remain on on-board wired circuits (**0.0% per-board FPR** on wired boards; `analog-toolkit` flags 2 unconnected breakout header pins whose I2C bus resides off-board, and `garageDoor-pro` flags a real `GPIO_MODE_OUTPUT_OD` pull-up omission at `gnss.c:171`).
+
+### Independent Red-Team Remediation (Round 1 -> Round 2)
+- Fixed STM32 `BOOT0` bootstrap brick evaluation on real SiliconDB parts without `BOOT0` pin entries (`cross_rules.py`, `state_smt.py`).
+- Aligned 4-state SMT (`builtin` + `z3`) with deterministic rules (`always_on` guard for switched-rail pull-ups, `v_pin <= max(v_rail, v_domain)` in Z3 contention, ESP32 strap severity & `OUTPUT_PP LOW` parity).
+- Fixed `board_ir.py` Dijkstra shortest-resistance path tracking (preventing unrelated branch resistors from masking sleep back-powering while supporting pull-ups/downs behind `<= 1 kOhm` series resistors) and multi-sensor I2C address tracking (`hardware_i2c_sensors`).
+- Fixed `cross_rules.py` direct-rail & missing-`vdd_domain_v` `ADC_OVERDRIVE` gaps, `5V_EN` signal-net rail exemption, LSE 32.768 kHz vs HSE 8 MHz coexistence, `ADC2_CHANNEL_*` Wi-Fi conflict matching, and Trigger A divider handling.
+- Fixed parser/CLI edge cases (`fw_dts.py` `&` / `&{...}` / UTF-8 `InputError`, `kicad_parser.py` non-finite coords & same-library `(extends ...)`, `kicad_pcb.py` `DNI`/`NM`/`DNP1`, `fw_ioc.py` `PH0-OSC_IN` hyphenated keys, `fw_espidf.py` `MISO=INPUT` & cross-file I2C targets, `cli.py` & `report_coverify.py` `incomplete.detail`).
