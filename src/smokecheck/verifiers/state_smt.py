@@ -83,6 +83,7 @@ def _trigger_contention(
     intent = row.intent
     mode = intent.mode if intent is not None else 'UNKNOWN'
     rail = ctx.ext_pullup_rail_v
+    eff_rail = float(ctx.divider_voltage_v) if ctx.divider_voltage_v is not None else rail
     vdd = ctx.vdd_domain_v
     reasons: List[str] = []
     rail_high = False
@@ -93,11 +94,11 @@ def _trigger_contention(
         rail_high = True
         reasons.append(f'PP {mode} vs {rail:.3g} V pull-up above VDD {vdd:.3g} V')
     if row.pin_spec is not None and getattr(row.pin_spec, 'five_v_tolerant', None) is False \
-            and rail is not None:
+            and eff_rail is not None:
         limit = _max_v(ctx, row.pin_spec)
-        if limit is not None and rail > limit:
+        if limit is not None and eff_rail > limit:
             pin_over_limit = True
-            reasons.append(f'non-FT pin exposed to {rail:.3g} V > {limit:.3g} V')
+            reasons.append(f'non-FT pin exposed to {eff_rail:.3g} V > {limit:.3g} V')
     if mode in ('OUTPUT_PP', 'AF_PP') and ctx.external_pp_driver:
         external = True
         reasons.append('external push-pull driver on the same net')
@@ -218,26 +219,28 @@ def _build_contracts(board: BoardIR, fw: FirmwareIR,
         ctx = row.ctx
         name = str(getattr(spec, 'name', ctx.pin_name) or '').upper()
         bc = str(getattr(spec, 'boot_constraint', '') or '').upper()
+        strapping = str(getattr(spec, 'strapping', '') or '').strip()
+        has_strap = bool(strapping)
         pullup = ctx.ext_pullup_ohm is not None
         pulldown = ctx.ext_pulldown_ohm is not None
         expected: Optional[str] = None
         v_pin = 0.0
         detail = ''
-        if name == 'GPIO0' and pulldown:
-            expected, v_pin = 'HIGH', 0.0
-            detail = f'GPIO0 ext pulldown {ctx.ext_pulldown_ohm} Ohm at reset'
-        elif (name in ('GPIO12', 'MTDI')) and pullup:
-            expected, v_pin = 'LOW', float(ctx.ext_pullup_rail_v or 3.3)
-            detail = f'GPIO12 ext pull-up {ctx.ext_pullup_ohm} Ohm at reset'
-        elif name == 'BOOT0' and pullup:
+        if name == 'BOOT0' and pullup:
             if _net_has_jumper(board, ctx.net_name):
                 continue
             expected, v_pin = 'LOW', float(ctx.ext_pullup_rail_v or 3.3)
             detail = f'BOOT0 ext pull-up {ctx.ext_pullup_ohm} Ohm at reset'
-        elif bc == 'PUP' and pulldown and name != 'GPIO0':
+        elif has_strap and bc == 'PUP' and 'DOWNLOAD' in strapping.upper() and pulldown:
+            expected, v_pin = 'HIGH', 0.0
+            detail = f'{name} ext pulldown {ctx.ext_pulldown_ohm} Ohm at reset'
+        elif has_strap and (name in ('GPIO12', 'MTDI') or 'INTERNAL LDO' in strapping.upper()) and pullup:
+            expected, v_pin = 'LOW', float(ctx.ext_pullup_rail_v or 3.3)
+            detail = f'{name} ext pull-up {ctx.ext_pullup_ohm} Ohm at reset'
+        elif has_strap and bc == 'PUP' and pulldown:
             expected, v_pin = 'HIGH', 0.0
             detail = f'{name} expects HIGH (PUP) but ext pulldown present'
-        elif bc == 'PDOWN' and pullup and name in ('GPIO15', 'GPIO45', 'GPIO46', 'GPIO8', 'GPIO9'):
+        elif has_strap and bc == 'PDOWN' and pullup and name in ('GPIO15', 'GPIO45', 'GPIO46', 'GPIO8', 'GPIO9'):
             expected, v_pin = 'LOW', float(ctx.ext_pullup_rail_v or 3.3)
             detail = f'{name} expects LOW (PDOWN) but ext pull-up present'
         if expected is None:

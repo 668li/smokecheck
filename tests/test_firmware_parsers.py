@@ -65,7 +65,7 @@ class IocTests(TmpCase):
         self.assertEqual(ir.pins['PB15'].mode, 'OUTPUT_OD')
         self.assertEqual(ir.pins['PB15'].pull, 'NONE')
         self.assertEqual(ir.pins['PA5'].mode, 'ANALOG')
-        self.assertEqual(ir.pins['PB6'].mode, 'AF_PP')
+        self.assertEqual(ir.pins['PB6'].mode, 'AF_OD')
         self.assertEqual(ir.pins['PB6'].af_peripheral, 'I2C1_SCL')
         i2c = next(b for b in ir.buses if b.bus_type == 'I2C')
         self.assertEqual(i2c.pins, {'scl': 'PB6', 'sda': 'PB7'})

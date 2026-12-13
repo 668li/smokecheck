@@ -71,9 +71,9 @@ def fw(pins=None, buses=None, clock=None, features=None):
         features=features or FeatureFlags())
 
 
-def chip(pins, part='TESTCHIP'):
+def chip(pins, part='TESTCHIP', family='test', vendor='test'):
     return SiliconChipSpec(
-        part_number=part, family='test', vendor='test',
+        part_number=part, family=family, vendor=vendor,
         vdd_nominal_v=3.3, vdd_max_v=3.6,
         pins={spec.name: spec for spec in pins},
         source_license='test', source_commit='test')
@@ -272,7 +272,9 @@ class BootstrapBrickTests(FindingAssertions):
         self.assert_rule(run(b, f, spec), self.RULE, 'SMOKE')
 
     def test_bad_gpio15_opposing_pulldown_warns(self):
-        spec = chip([SiliconPinSpec(name='GPIO15', boot_constraint='PUP')])
+        spec = chip([SiliconPinSpec(
+            name='GPIO15', boot_constraint='PUP',
+            strapping='Toggle for Debugging Log over UART0')])
         b = board([mcu([ctx(pin_name='GPIO15', net='GPIO15',
                             ext_pulldown_ohm=10000)], spec=spec)])
         f = fw({'GPIO15': intent(pin_name='GPIO15', mode='INPUT')})
@@ -535,7 +537,9 @@ class ResultModelTests(unittest.TestCase):
         self.assertIn('silicon', kinds)
 
     def test_strict_turns_warning_into_failure(self):
-        spec = chip([SiliconPinSpec(name='GPIO15', boot_constraint='PUP')])
+        spec = chip([SiliconPinSpec(
+            name='GPIO15', boot_constraint='PUP',
+            strapping='Toggle for Debugging Log over UART0')])
         b = board([mcu([ctx(pin_name='GPIO15', net='GPIO15',
                             ext_pulldown_ohm=10000)], spec=spec)])
         f = fw({'GPIO15': intent(pin_name='GPIO15', mode='INPUT')})
@@ -544,6 +548,59 @@ class ResultModelTests(unittest.TestCase):
         self.assertEqual(lenient.warn_count, 1)
         self.assertEqual(lenient.exit_code, 0)
         self.assertEqual(strict.exit_code, 1)
+
+
+class RealBoardCalibrationRegressionTests(unittest.TestCase):
+    def test_safe_5v_divider_does_not_false_trigger_overvoltage(self):
+        spec = chip([SiliconPinSpec(name='GPIO1', five_v_tolerant=False, max_v=3.6)],
+                    family='ESP32-C3', vendor='Espressif')
+        b = board([mcu([ctx(pin_name='GPIO1', net='VUSB_DET',
+                            ext_pullup_ohm=68000, ext_pullup_rail_v=5.0,
+                            ext_pulldown_ohm=100000, divider_voltage_v=2.976,
+                            divider_source_v=5.0, divider_top_r_ohm=68000,
+                            divider_bot_r_ohm=100000)], spec=spec)])
+        f = fw({'GPIO1': intent(pin_name='GPIO1', mode='INPUT')})
+        self.assertEqual(rules(run(b, f, spec)), [])
+
+    def test_esp32_matrix_i2c_spi_and_non_strap_gpio18_clean(self):
+        spec = chip([
+            SiliconPinSpec(name='GPIO8', five_v_tolerant=False, max_v=3.6, af_map={'SPICS0': ''}),
+            SiliconPinSpec(name='GPIO18', five_v_tolerant=False, max_v=3.6,
+                           boot_constraint='PUP', strapping=None),
+        ], family='ESP32-C6', vendor='Espressif')
+        b = board([mcu([
+            ctx(pin_name='GPIO8', net='OLED_SDA', ext_pullup_ohm=4700, ext_pullup_rail_v=3.3),
+            ctx(pin_name='GPIO18', net='CHG_EN', ext_pulldown_ohm=100000),
+        ], spec=spec)])
+        f = fw({
+            'GPIO8': intent(pin_name='GPIO8', mode='AF_OD', pull='NONE', af='I2C_SDA'),
+            'GPIO18': intent(pin_name='GPIO18', mode='INPUT'),
+        })
+        self.assertEqual(rules(run(b, f, spec)), [])
+
+    def test_stm32_cubemx_aliases_and_rf_module_xtal_exemption(self):
+        stm_spec = chip([
+            SiliconPinSpec(name='PA5', adc_unit=1, adc_channels=('ADC1_INP19',)),
+            SiliconPinSpec(name='PB3', af_map={'TIM2_CH2': '1'}),
+            SiliconPinSpec(name='PA13', af_map={}),
+        ], family='STM32H7', vendor='STMicroelectronics')
+        b_stm = board([mcu([
+            ctx(pin_name='PA5', net='POT'),
+            ctx(pin_name='PB3', net='PWM'),
+            ctx(pin_name='PA13', net='SWDIO'),
+        ], spec=stm_spec)])
+        f_stm = fw({
+            'PA5': intent(pin_name='PA5', mode='ANALOG', af='ADCx_INP19'),
+            'PB3': intent(pin_name='PB3', mode='AF_PP', af='S_TIM2_CH2'),
+            'PA13': intent(pin_name='PA13', mode='UNKNOWN', af='DEBUG_JTMS-SWDIO'),
+        })
+        self.assertEqual(rules(run(b_stm, f_stm, stm_spec)), [])
+
+        esp_spec = chip([SiliconPinSpec(name='GPIO0')], family='ESP32-S3', vendor='Espressif')
+        b_esp = board([McuIR(ref='U1', value='ESP32-S3-MINI-1-N8', silicon_spec=esp_spec,
+                             pin_contexts={'GPIO0': ctx(pin_name='GPIO0', net='IO0')})])
+        f_esp = fw(clock=ClockConfig(hse_freq_hz=40_000_000.0, hse_enabled=True, source_loc='sdkconfig:1'))
+        self.assertEqual(rules(run(b_esp, f_esp, esp_spec)), [])
 
 
 if __name__ == '__main__':

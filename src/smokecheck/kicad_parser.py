@@ -888,7 +888,14 @@ def _is_power_symbol(sym: Symbol) -> bool:
     '''
     if sym.lib_id == 'power:PWR_FLAG' or sym.value == 'PWR_FLAG':
         return False
-    return sym.lib_id.startswith('power:') or sym.reference.startswith('#PWR')
+    if sym.lib_id.startswith('power:') or sym.reference.startswith('#PWR'):
+        return True
+    # Eagle/Altium imports name power symbols like ``#+3V07`` with value ``+3V3``.
+    if sym.reference.startswith('#') and not sym.reference.startswith('#FLG'):
+        candidate = sym.value or sym.lib_id.split(':', 1)[-1]
+        if _power_voltage(candidate) is not None:
+            return True
+    return False
 
 
 def _assign_nets(sch: Schematic) -> None:

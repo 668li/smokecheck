@@ -170,6 +170,13 @@ def _max_v(ctx: PinElectricalContext, pin_spec: Any) -> Optional[float]:
     return None
 
 
+def _effective_rail_v(ctx: PinElectricalContext) -> Optional[float]:
+    """Return steady-state open-circuit voltage on a pin, respecting dividers."""
+    if ctx.divider_voltage_v is not None:
+        return float(ctx.divider_voltage_v)
+    return ctx.ext_pullup_rail_v
+
+
 def _domain_v(ctx: PinElectricalContext) -> Optional[float]:
     return ctx.vdd_domain_v if ctx.vdd_domain_v is not None else None
 
@@ -295,6 +302,7 @@ def _rule_pp_contention(rows: Sequence[_PinRow]) -> List[CrossLayerFinding]:
         intent = row.intent
         mode = intent.mode if intent is not None else 'UNKNOWN'
         rail = ctx.ext_pullup_rail_v
+        eff_rail = _effective_rail_v(ctx)
         vdd = ctx.vdd_domain_v
         triggers: List[str] = []
 
@@ -303,11 +311,11 @@ def _rule_pp_contention(rows: Sequence[_PinRow]) -> List[CrossLayerFinding]:
                 f'A: push-pull ({mode}) output fights a {rail:.3g} V pull-up above '
                 f'VDD {vdd:.3g} V + 0.3 V')
         if row.pin_spec is not None and getattr(row.pin_spec, 'five_v_tolerant', None) is False \
-                and rail is not None:
+                and eff_rail is not None:
             limit = _max_v(ctx, row.pin_spec)
-            if limit is not None and rail > limit:
+            if limit is not None and eff_rail > limit:
                 triggers.append(
-                    f'B: non-5V-tolerant pin exposed to {rail:.3g} V > {limit:.3g} V')
+                    f'B: non-5V-tolerant pin exposed to {eff_rail:.3g} V > {limit:.3g} V')
         if mode in _PP_MODES and ctx.external_pp_driver:
             triggers.append('C: external push-pull driver shares the net with a PP MCU output')
 
@@ -554,6 +562,7 @@ def _rule_bootstrap_brick(rows: Sequence[_PinRow], board: BoardIR) -> List[Cross
         evidence = ''
 
         is_boot0 = name == 'BOOT0' or 'BOOT0' in _norm(ctx.pin_name)
+        has_strap = bool(strapping.strip())
         if is_boot0:
             if pullup and not _net_has_jumper(board, ctx.net_name):
                 rule_message = (
@@ -564,27 +573,26 @@ def _rule_bootstrap_brick(rows: Sequence[_PinRow], board: BoardIR) -> List[Cross
                        'for normal Flash boot; do not hard-wire it to VDD.')
                 evidence = (f'BOOT0 ext_pullup={ctx.ext_pullup_ohm} Ohm '
                             f'({ctx.ext_pullup_ref}), no SW/J/JP on net {ctx.net_name}')
-        elif name == 'GPIO0' or boot_constraint == 'PUP' and name.startswith('GPIO') \
-                and 'DOWNLOAD' in strapping.upper():
-            # ESP32 GPIO0: must be HIGH at reset for SPI boot.
+        elif has_strap and boot_constraint == 'PUP' and 'DOWNLOAD' in strapping.upper():
+            # ESP32/S3 GPIO0 or ESP32-C3/C6 GPIO9: must be HIGH at reset for SPI boot.
             if pulldown:
                 rule_message = (
-                    'ESP32 GPIO0 is strapped LOW at reset by an external pull-down; '
+                    f'ESP32 {name} is strapped LOW at reset by an external pull-down; '
                     'the chip will enter Download Mode instead of booting the '
                     'application from SPI Flash.')
-                fix = ('Remove the pull-down on GPIO0 (keep it HIGH through a pull-up/'
+                fix = (f'Remove the pull-down on {name} (keep it HIGH through a pull-up/'
                        'eFuse at reset), or drive it HIGH during the Reset state.')
-                evidence = (f'GPIO0 ext_pulldown={ctx.ext_pulldown_ohm} Ohm '
+                evidence = (f'{name} ext_pulldown={ctx.ext_pulldown_ohm} Ohm '
                             f'({ctx.ext_pulldown_ref}); boot constraint {boot_constraint}')
             elif mode == 'OUTPUT_PP' and intent is not None \
                     and intent.active_polarity == 'LOW':
                 rule_message = (
-                    'Firmware drives ESP32 GPIO0 push-pull LOW, contradicting the '
+                    f'Firmware drives ESP32 {name} push-pull LOW, contradicting the '
                     'HIGH-at-reset SPI-boot strap.')
-                fix = 'Drive GPIO0 HIGH (or leave it input with a pull-up) until the '
-                evidence = 'GPIO0 firmware mode=OUTPUT_PP active_polarity=LOW'
-        elif name in ('GPIO12', 'MTDI') or 'MTDI' in _norm(getattr(spec, 'name', '')) \
-                or 'INTERNAL LDO' in strapping.upper():
+                fix = f'Drive {name} HIGH (or leave it input with a pull-up) until the boot phase finishes.'
+                evidence = f'{name} firmware mode=OUTPUT_PP active_polarity=LOW'
+        elif has_strap and (name in ('GPIO12', 'MTDI') or 'MTDI' in _norm(getattr(spec, 'name', ''))
+                            or 'INTERNAL LDO' in strapping.upper()):
             # GPIO12 (MTDI): PDOWN at reset -> 3.3 V flash; pulled HIGH -> 1.8 V.
             if pullup:
                 rule_message = (
@@ -594,14 +602,14 @@ def _rule_bootstrap_brick(rows: Sequence[_PinRow], board: BoardIR) -> List[Cross
                        'internal PDOWN), or burn the 3.3 V VDD_SDIO eFuse.')
                 evidence = (f'GPIO12 ext_pullup={ctx.ext_pullup_ohm} Ohm '
                             f'({ctx.ext_pullup_ref}); boot constraint {boot_constraint}')
-        elif boot_constraint == 'PUP' and pulldown:
+        elif has_strap and boot_constraint == 'PUP' and pulldown:
             severity = 'WARN'
             rule_message = (
                 f'Boot-strap pin {name} expects a HIGH at reset (PUP) but an external '
                 f'pull-down fights the strap.')
-            fix = 'Remove the opposing pull-down or use a series resistor so the strap '
+            fix = 'Remove the opposing pull-down or use a series resistor so the strap wins.'
             evidence = f'{name} boot_constraint=PUP, ext_pulldown={ctx.ext_pulldown_ohm} Ohm'
-        elif boot_constraint == 'PDOWN' and pullup and name in _ESP_BOOT_PINS_WARN:
+        elif has_strap and boot_constraint == 'PDOWN' and pullup and name in _ESP_BOOT_PINS_WARN:
             severity = 'WARN'
             rule_message = (
                 f'Boot-strap pin {name} expects a LOW at reset (PDOWN) but an external '
@@ -632,6 +640,58 @@ def _rule_bootstrap_brick(rows: Sequence[_PinRow], board: BoardIR) -> List[Cross
 
 # ---------------------------------------------------------------- rule 5
 
+_ESP_MATRIX_PREFIXES = (
+    'I2C_', 'SPI_', 'UART_', 'I2S_', 'QSPI_', 'PWM_', 'LEDC_', 'TWAI_', 'CAN_', 'RMT_'
+)
+
+
+def _supports_af_normalized(chip: Any, spec: Any, pin_name: str, af: str) -> Optional[bool]:
+    """Check AF compatibility with CubeMX aliases and ESP32 GPIO Matrix rules."""
+    af_up = _norm(af)
+    if not af_up:
+        return None
+    vendor = _norm(getattr(chip, 'vendor', ''))
+    family = _norm(getattr(chip, 'family', ''))
+    is_esp = ('ESPRESSIF' in vendor) or ('ESP32' in family)
+    if is_esp and af_up.startswith(_ESP_MATRIX_PREFIXES):
+        if getattr(spec, 'flash_reserved', False):
+            return False
+        # Matrix output signals cannot sit on input-only pins; RX/MISO/SDA-in are caught separately if driven.
+        if getattr(spec, 'input_only', False) and not af_up.endswith(('_RX', '_MISO', '_CTS')):
+            return False
+        return True
+
+    # STM32 CubeMX aliases: S_TIM2_CH2 -> TIM2_CH2, DEBUG_JTMS-SWDIO -> SYS_JTMS, ADCx_INP19 -> ADC*_INP19
+    candidates = [af]
+    if af_up.startswith('S_'):
+        candidates.append(af[2:])
+    if af_up.startswith(('DEBUG_', 'SYS_JT', 'SYS_SW', 'TRACE')):
+        # CubeMX names debug pins DEBUG_JTMS-SWDIO / SYS_JTMS-SWDIO while stm32-data
+        # only lists peripheral AFs (or uses SYS_JTMS); debug port pins are valid on SWD/JTAG pins.
+        debug_pins = {'PA13', 'PA14', 'PA15', 'PB3', 'PB4'}
+        if _norm(getattr(spec, 'name', pin_name)) in debug_pins:
+            return True
+    if af_up.startswith('ADCX_'):
+        suffix = af_up.split('_', 1)[1]
+        channels = tuple(getattr(spec, 'adc_channels', ()) or ())
+        if any(_norm(ch).endswith('_' + suffix) for ch in channels):
+            return True
+        if channels:
+            return False
+
+    supports = getattr(chip, 'supports_af', None)
+    if supports is None:
+        return None
+    for cand in candidates:
+        try:
+            res = supports(pin_name, cand)
+        except (KeyError, ValueError):
+            res = None
+        if res is True:
+            return True
+    return False
+
+
 def _rule_pinmux_illegal(rows: Sequence[_PinRow], board: BoardIR,
                          fw: FirmwareIR) -> List[CrossLayerFinding]:
     sink = _Findings()
@@ -647,15 +707,10 @@ def _rule_pinmux_illegal(rows: Sequence[_PinRow], board: BoardIR,
         problems: List[str] = []
 
         if af and chip is not None and spec is not None:
-            supports = getattr(chip, 'supports_af', None)
-            if supports is not None:
-                try:
-                    supported = supports(ctx.pin_name, af)
-                except (KeyError, ValueError):
-                    supported = None
-                if supported is False:
-                    problems.append(
-                        f'AF "{af}" is not available on {ctx.pin_name} in the silicon spec')
+            supported = _supports_af_normalized(chip, spec, ctx.pin_name, af)
+            if supported is False:
+                problems.append(
+                    f'AF "{af}" is not available on {ctx.pin_name} in the silicon spec')
 
         if fw.features.wifi_enabled is True and spec is not None \
                 and getattr(spec, 'adc_unit', None) == 2 and (
@@ -732,8 +787,8 @@ def _rule_adc_overdrive(rows: Sequence[_PinRow]) -> List[CrossLayerFinding]:
                     f'firmware drives the divider node as {mode} instead of ANALOG/INPUT')
 
         adc_mode = mode == 'ANALOG' or (af is not None and 'ADC' in _norm(af))
-        if adc_mode and ctx.ext_pullup_rail_v is not None and limit is not None \
-                and ctx.ext_pullup_rail_v > limit:
+        if adc_mode and ctx.divider_voltage_v is None and ctx.ext_pullup_rail_v is not None \
+                and limit is not None and ctx.ext_pullup_rail_v > limit:
             problems.append(
                 f'ADC pin is pulled to {ctx.ext_pullup_rail_v:.3g} V > limit {limit:.3g} V')
             calc_bits.append(
@@ -817,6 +872,18 @@ def _bus_net_names(bus: Any, rows: Sequence[_PinRow]) -> set:
 
 # ---------------------------------------------------------------- rule 8
 
+def _has_integrated_xtal_module(board: BoardIR, fw: FirmwareIR) -> bool:
+    """True when the board uses an integrated RF module (e.g. ESP32-WROOM/MINI)."""
+    tokens = ('WROOM', 'WROVER', 'MINI', 'PICO', 'DEVKIT', 'XIAO', 'SENSE', 'FEATHER')
+    for mcu in board.mcus:
+        hay = _norm(f'{mcu.value} {mcu.mpn or ""} {mcu.footprint}')
+        spec = getattr(mcu, 'silicon_spec', None)
+        fam = _norm(getattr(spec, 'family', '')) if spec is not None else ''
+        if ('ESP32' in hay or 'ESP32' in fam) and any(tok in hay for tok in tokens):
+            return True
+    return False
+
+
 def _rule_hse_clock_drift(rows: Sequence[_PinRow], board: BoardIR,
                           fw: FirmwareIR) -> List[CrossLayerFinding]:
     sink = _Findings()
@@ -837,6 +904,8 @@ def _rule_hse_clock_drift(rows: Sequence[_PinRow], board: BoardIR,
 
     hse_hz = fw.clock.hse_freq_hz
     if not populated:
+        if not dnp and _has_integrated_xtal_module(board, fw):
+            return sink.items
         # Report against the first MCU that owns the clock evidence.
         if not board.mcus:
             return sink.items

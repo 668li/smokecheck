@@ -92,10 +92,15 @@ def _pin_intent(settings: Dict[str, Tuple[str, int]], pin: str, name: str) -> Op
         intent.mode = 'ANALOG'
         intent.af_peripheral = signal
     else:
-        # Anything else (I2C1_SCL, SYS_JTMS-SWDIO, TIM2_CH1, ...) is an
-        # alternate-function assignment. CubeMX does not state push-pull vs
-        # open-drain here, so the drive style stays UNKNOWN.
-        intent.mode = 'AF_PP'
+        up = signal.upper()
+        if re.match(r'^I2C\d+_(?:SCL|SDA|SMBA)$', up):
+            intent.mode = 'AF_OD'
+        elif up.startswith(('DEBUG_', 'SYS_JT', 'SYS_SW', 'TRACE')):
+            intent.mode = 'UNKNOWN'
+        elif re.search(r'(?:_RX|_MISO|_CTS|_SD_B|_DIN|_DATA_IN)$', up):
+            intent.mode = 'INPUT'
+        else:
+            intent.mode = 'AF_PP'
         intent.af_peripheral = signal
     return intent
 

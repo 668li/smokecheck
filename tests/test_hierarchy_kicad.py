@@ -250,6 +250,29 @@ class HierarchyKicadTests(TmpMixin, unittest.TestCase):
         self.assertEqual(r1.lcsc, 'C23162')
         self.assertIsNone(board.mcus[0].pin_contexts['PB6'].ext_pullup_ref)
 
+    def test_eagle_hash_power_symbol_recognized(self) -> None:
+        sch = self.write(
+            'eagle.kicad_sch',
+            '''(kicad_sch (version 20240108) (generator eeschema)
+  (lib_symbols
+    (symbol "elements:+3V3" (pin_names (offset 0))
+      (symbol "+3V3_0_1" (pin power_in line (at 0 0 90) (length 0) (name "+3V3" (effects (font (size 1 1)))) (number "1" (effects (font (size 1 1))))))
+    )
+    (symbol "Device:R" (symbol "R_0_1" (pin passive line (at 0 2.54 270) (length 1.27) (name "~" (effects (font (size 1 1)))) (number "1" (effects (font (size 1 1))))) (pin passive line (at 0 -2.54 90) (length 1.27) (name "~" (effects (font (size 1 1)))) (number "2" (effects (font (size 1 1)))))))
+    (symbol "MCU_ST_STM32F4:STM32F405RGTx" (symbol "STM32F405RGTx_1_1" (pin bidirectional line (at 0 0 0) (length 2.54) (name "PB6" (effects (font (size 1 1)))) (number "58" (effects (font (size 1 1)))))))
+  )
+  (symbol (lib_id "MCU_ST_STM32F4:STM32F405RGTx") (at 0 0 0) (unit 1) (property "Reference" "U1") (property "Value" "STM32F405RGT6"))
+  (wire (pts (xy 0 0) (xy 10 0)))
+  (symbol (lib_id "Device:R") (at 10 -2.54 0) (unit 1) (property "Reference" "R5") (property "Value" "2k2"))
+  (symbol (lib_id "elements:+3V3") (at 10 -5.08 0) (unit 1) (property "Reference" "#+3V07") (property "Value" "+3V3"))
+)''',
+        )
+        board = extract_board_ir(sch)
+        self.assertIn('+3V3', board.rails)
+        pb6 = board.mcus[0].pin_contexts['PB6']
+        self.assertEqual(pb6.ext_pullup_ref, 'R5')
+        self.assertAlmostEqual(pb6.ext_pullup_rail_v or 0.0, 3.3)
+
     def test_cycle_and_missing_sheet_guard(self) -> None:
         a = self.write(
             'a.kicad_sch',
