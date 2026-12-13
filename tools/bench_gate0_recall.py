@@ -129,8 +129,15 @@ def main() -> int:
     # 2. FW_HW_BACKPOWER_SLEEP (3 cases)
     for repo_name in ('GuitarML__GuitarPedalSTM32', 'DADDesign-Projects__Asynchronous-SPDIF-Mixer', 'd0ng3o__esp32_turd_scooter_controller'):
         b0, f0 = loaded[repo_name]
-        pin_keys = [k for k, c in sorted(b0.mcus[0].pin_contexts.items()) if k == c.pin_name]
-        sig_pin, en_pin = pin_keys[0], pin_keys[1]
+        gpio_keys = [
+            k for k, c in sorted(b0.mcus[0].pin_contexts.items())
+            if k == c.pin_name and (
+                k.upper().startswith('GPIO')
+                or (len(k) >= 3 and k[0].upper() == 'P' and k[1].isalpha() and k[2:].isdigit())
+            )
+        ]
+        sig_pin = _first_matched_gpio(b0, f0)
+        en_pin = next(k for k in gpio_keys if k != sig_pin)
         mcu0 = b0.mcus[0]
         new_ctx = dict(mcu0.pin_contexts)
         new_ctx[sig_pin] = replace(
