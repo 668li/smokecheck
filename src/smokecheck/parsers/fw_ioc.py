@@ -75,6 +75,7 @@ def _pin_intent(settings: Dict[str, Tuple[str, int]], raw_pin: str, name: str,
     pull_entry = settings.get(f'{raw_pin}.GPIO_PuPd')
     pull = _PULL_MAP.get(pull_entry[0], 'UNKNOWN') if pull_entry else 'UNKNOWN'
     mode_default = settings.get(f'{raw_pin}.GPIO_ModeDefaultOutputPP', ('', 0))[0]
+    pin_mode = settings.get(f'{raw_pin}.Mode', ('', 0))[0]
     intent = FirmwarePinIntent(
         pin_name=pin,
         source_loc=loc,
@@ -95,11 +96,23 @@ def _pin_intent(settings: Dict[str, Tuple[str, int]], raw_pin: str, name: str,
         intent.af_peripheral = signal
     else:
         up = signal.upper()
+        sai_slave_in = False
+        if up.startswith('SAI') and 'SLAVE' in pin_mode.upper():
+            if '_SCK_' in up or '_FS_' in up:
+                sai_slave_in = True
+            elif '_SD_' in up:
+                # SAIx_SD_A -> block SAIx_A
+                blk = f'{up.split("_", 1)[0]}_{up.rsplit("_", 1)[-1]}'
+                sai_slave_in = any(
+                    k.startswith(f'Dma.{blk}.') and k.endswith('.Direction')
+                    and v[0] == 'DMA_PERIPH_TO_MEMORY'
+                    for k, v in settings.items()
+                )
         if re.match(r'^I2C\d+_(?:SCL|SDA|SMBA)$', up):
             intent.mode = 'AF_OD'
         elif up.startswith(('DEBUG_', 'SYS_JT', 'SYS_SW', 'TRACE')):
             intent.mode = 'UNKNOWN'
-        elif re.search(r'(?:_RX|_MISO|_CTS|_SD_B|_DIN|_DATA_IN)$', up):
+        elif sai_slave_in or re.search(r'(?:_RX|_MISO|_CTS|_SD_B|_DIN|_DATA_IN|_IN\d*)$', up):
             intent.mode = 'INPUT'
         else:
             intent.mode = 'AF_PP'
@@ -203,6 +216,24 @@ def parse_ioc(path: Any) -> FirmwareIR:
         clock.hse_enabled = state[0] not in ('RCC_HSE_OFF', '0', 'OFF')
         if not clock.source_loc:
             clock.source_loc = _loc(name, state[1])
+    if clock.hse_enabled is None:
+        hse_mode = next(
+            ((k, ln) for k, (v, ln) in settings.items()
+             if k.endswith('.Mode')
+             and ('HSE-EXTERNAL-OSCILLATOR' in v.upper()
+                  or 'HSE-EXTERNAL-CLOCK' in v.upper())),
+            None,
+        )
+        pll_hse = next(
+            ((k, settings[k][1]) for k in ('RCC.PLLSourceVirtual', 'RCC.SYSCLKSource')
+             if k in settings and 'HSE' in settings[k][0].upper()),
+            None,
+        )
+        hit = hse_mode or pll_hse
+        if hit is not None:
+            clock.hse_enabled = True
+            if not clock.source_loc:
+                clock.source_loc = _loc(name, hit[1])
 
     return FirmwareIR(
         source_kind='ioc',

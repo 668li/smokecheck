@@ -226,6 +226,50 @@ def _rating_volts(value: Optional[str]) -> Optional[float]:
     return number if math.isfinite(number) else None
 
 
+def _merge_multi_unit_components(components: Sequence[ComponentIR]) -> List[ComponentIR]:
+    """Merge multi-unit KiCad symbols sharing the same concrete reference designator."""
+    grouped: Dict[str, List[ComponentIR]] = {}
+    passthrough: List[ComponentIR] = []
+    for comp in components:
+        ref = (comp.ref or '').strip()
+        if not ref or ref.startswith('#') or '?' in ref:
+            passthrough.append(comp)
+        else:
+            grouped.setdefault(ref.upper(), []).append(comp)
+
+    merged: List[ComponentIR] = list(passthrough)
+    for key in sorted(grouped):
+        group = grouped[key]
+        if len(group) == 1:
+            merged.append(group[0])
+            continue
+        seen_pins: set = set()
+        pins: List[PinIR] = []
+        for unit in group:
+            for pin in unit.pins:
+                pk = (pin.number.strip(), pin.name.strip(), pin.net or '')
+                if pk in seen_pins:
+                    continue
+                seen_pins.add(pk)
+                pins.append(pin)
+        first = group[0]
+        merged.append(ComponentIR(
+            ref=first.ref,
+            value=next((u.value for u in group if u.value), first.value),
+            lib_id=next((u.lib_id for u in group if u.lib_id), first.lib_id),
+            footprint=next((u.footprint for u in group if u.footprint), first.footprint),
+            sheet_path=next((u.sheet_path for u in group if u.sheet_path), first.sheet_path),
+            mpn=next((u.mpn for u in group if u.mpn), None),
+            lcsc=next((u.lcsc for u in group if u.lcsc), None),
+            rating=next((u.rating for u in group if u.rating is not None), None),
+            is_dnp=any(u.is_dnp for u in group),
+            dnp_source=next((u.dnp_source for u in group if u.dnp_source), None),
+            pins=pins,
+        ))
+    merged.sort(key=lambda item: item.ref)
+    return merged
+
+
 def _components_from_schematic(sch: Schematic) -> List[ComponentIR]:
     components: List[ComponentIR] = []
     for symbol in sch.components:
@@ -251,8 +295,7 @@ def _components_from_schematic(sch: Schematic) -> List[ComponentIR]:
             dnp_source=symbol.dnp_source,
             pins=pins,
         ))
-    components.sort(key=lambda item: item.ref)
-    return components
+    return _merge_multi_unit_components(components)
 
 
 # ---------------------------------------------------------------- enrichment
@@ -625,6 +668,51 @@ def _compute_i2c_address(component: ComponentIR, kind: str,
 
 # ---------------------------------------------------------------- extraction
 
+_XIAO_ESP32C3_PINS: Dict[str, str] = {
+    'D0': 'GPIO2', 'D1': 'GPIO3', 'D2': 'GPIO4', 'D3': 'GPIO5',
+    'D4': 'GPIO6', 'D5': 'GPIO7', 'D6': 'GPIO21', 'D7': 'GPIO20',
+    'D8': 'GPIO8', 'D9': 'GPIO9', 'D10': 'GPIO10',
+    'A0': 'GPIO2', 'A1': 'GPIO3', 'A2': 'GPIO4',
+}
+_XIAO_ESP32S3_PINS: Dict[str, str] = {
+    'D0': 'GPIO1', 'D1': 'GPIO2', 'D2': 'GPIO3', 'D3': 'GPIO4',
+    'D4': 'GPIO5', 'D5': 'GPIO6', 'D6': 'GPIO43', 'D7': 'GPIO44',
+    'D8': 'GPIO7', 'D9': 'GPIO8', 'D10': 'GPIO9',
+    'A0': 'GPIO1', 'A1': 'GPIO2', 'A2': 'GPIO3',
+}
+_XIAO_ESP32C6_PINS: Dict[str, str] = {
+    'D0': 'GPIO0', 'D1': 'GPIO1', 'D2': 'GPIO2', 'D3': 'GPIO21',
+    'D4': 'GPIO22', 'D5': 'GPIO23', 'D6': 'GPIO16', 'D7': 'GPIO17',
+    'D8': 'GPIO19', 'D9': 'GPIO20', 'D10': 'GPIO18',
+    'A0': 'GPIO0', 'A1': 'GPIO1', 'A2': 'GPIO2',
+}
+
+
+def _devboard_pin_map(component: Optional[ComponentIR], spec: Optional[Any]) -> Dict[str, str]:
+    if component is None:
+        return {}
+    hay = ' '.join(
+        str(x or '') for x in (
+            component.value,
+            component.mpn,
+            component.lib_id,
+            component.footprint,
+            getattr(spec, 'part_number', ''),
+            getattr(spec, 'family', ''),
+        )
+    ).upper()
+    compact = re.sub(r'[^A-Z0-9]', '', hay)
+    if 'XIAO' not in compact:
+        return {}
+    if 'ESP32C3' in compact:
+        return _XIAO_ESP32C3_PINS
+    if 'ESP32S3' in compact:
+        return _XIAO_ESP32S3_PINS
+    if 'ESP32C6' in compact:
+        return _XIAO_ESP32C6_PINS
+    return {}
+
+
 class _Extractor:
     def __init__(self, sch: Schematic, rails: Dict[str, float],
                  components: Sequence[ComponentIR], silicon_db: Any):
@@ -715,17 +803,25 @@ class _Extractor:
         return vdd_rails, domain
 
     @staticmethod
-    def _pin_key(pin: PinIR, spec: Optional[Any]) -> str:
+    def _pin_key(pin: PinIR, spec: Optional[Any],
+                 component: Optional[ComponentIR] = None) -> str:
         raw_name = (pin.name or '').strip()
         tokens: List[str] = []
+        alias_map = _devboard_pin_map(component, spec)
         for part in re.split(r'[/\s]+', raw_name):
             part = part.strip()
             if not part:
                 continue
             tokens.append(part)
+            mapped = alias_map.get(part.upper())
+            if mapped and mapped not in tokens:
+                tokens.append(mapped)
             cleaned = re.sub(r'[^A-Za-z0-9]', '', part)
             if cleaned and cleaned not in tokens:
                 tokens.append(cleaned)
+                mapped_cleaned = alias_map.get(cleaned.upper())
+                if mapped_cleaned and mapped_cleaned not in tokens:
+                    tokens.append(mapped_cleaned)
         tokens.append((pin.number or '').strip())
         if spec is not None:
             get_pin = getattr(spec, 'get_pin', None)
@@ -739,6 +835,10 @@ class _Extractor:
                         resolved = None
                     if resolved is not None:
                         return getattr(resolved, 'name', token)
+        if alias_map:
+            for token in tokens:
+                if token.upper() in alias_map:
+                    return alias_map[token.upper()]
         if raw_name and raw_name != '~':
             return raw_name
         return (pin.number or '').strip()
@@ -974,7 +1074,7 @@ class _Extractor:
             if (name.startswith(('VDD', 'VCC', 'VBAT', 'VREF', 'AVDD', 'DVDD', 'IOVDD'))
                     or (pin.type or '').lower() in ('power_in', 'power_out')):
                 continue
-            key = self._pin_key(pin, spec)
+            key = self._pin_key(pin, spec, component)
             if not key or key in contexts:
                 continue
             context = self._pin_context(component, pin, key, vdd_domain)

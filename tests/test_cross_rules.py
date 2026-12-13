@@ -728,6 +728,37 @@ class RedTeamRound1RegressionTests(unittest.TestCase):
         )
         self.assertEqual(rules(run(b_adc2, f_adc2, esp_spec)), ['FW_HW_PINMUX_ILLEGAL'])
 
+    def test_m25_inconclusive_verdict_and_led_od_exemption(self):
+        # Unmatched firmware/board pins -> INCONCLUSIVE (never vacuous PASS)
+        b_empty = board([mcu([ctx(pin_name='PA1', net='SIG')])])
+        f_unmatched = fw({'GPIO99': intent(pin_name='GPIO99', mode='OUTPUT_PP')})
+        res_inc = run(b_empty, f_unmatched)
+        self.assertEqual(res_inc.matched_pin_count, 0)
+        self.assertTrue(res_inc.inconclusive)
+        self.assertEqual(res_inc.status, 'INCONCLUSIVE')
+        self.assertFalse(res_inc.passed)
+        self.assertEqual(res_inc.exit_code, 0)
+        self.assertEqual(run(b_empty, f_unmatched, strict=True).exit_code, 1)
+
+        # Matched clean pin -> PASS
+        f_matched = fw({'PA1': intent(pin_name='PA1', mode='OUTPUT_PP')})
+        res_pass = run(b_empty, f_matched)
+        self.assertEqual(res_pass.matched_pin_count, 1)
+        self.assertFalse(res_pass.inconclusive)
+        self.assertEqual(res_pass.status, 'PASS')
+
+        # Active-low LED cathode sink driven OUTPUT_OD is valid without pull-up
+        b_led = board(
+            [mcu([ctx(pin_name='PB15', net='LED3_N')])],
+            components=[ComponentIR(
+                ref='D3', value='LED', lib_id='Device:LED',
+                pins=[PinIR('1', 'K', 'passive', 'LED3_N'),
+                      PinIR('2', 'A', 'passive', 'LED3_R')],
+            )],
+        )
+        f_led = fw({'PB15': intent(pin_name='PB15', mode='OUTPUT_OD', pull='NONE')})
+        self.assertEqual(rules(run(b_led, f_led)), [])
+
 
 if __name__ == '__main__':
     unittest.main()

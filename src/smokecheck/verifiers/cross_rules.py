@@ -465,7 +465,22 @@ def _rule_backpower_sleep(rows: Sequence[_PinRow], board: BoardIR,
 
 # ---------------------------------------------------------------- rule 3
 
-def _rule_double_no_pullup(rows: Sequence[_PinRow], fw: FirmwareIR) -> List[CrossLayerFinding]:
+def _is_active_low_led_sink(board: BoardIR, net: Optional[str]) -> bool:
+    """True when ``net`` only drives a diode/LED cathode (valid OD sink without pull-up)."""
+    if not net:
+        return False
+    for component in board.components:
+        if component.is_dnp:
+            continue
+        if not str(component.ref).upper().startswith(('D', 'LED')):
+            continue
+        for pin in component.pins:
+            if pin.net == net and (pin.name or '').strip().upper() in ('K', 'C', 'CATHODE', '-'):
+                return True
+    return False
+
+
+def _rule_double_no_pullup(rows: Sequence[_PinRow], board: BoardIR, fw: FirmwareIR) -> List[CrossLayerFinding]:
     sink = _Findings()
     bus_index = _bus_index(fw)
     for row in rows:
@@ -482,6 +497,9 @@ def _rule_double_no_pullup(rows: Sequence[_PinRow], fw: FirmwareIR) -> List[Cros
         if i2c_bus is None and not is_od and not (role_bus and entries):
             continue
         if ctx.ext_pullup_ohm is not None:
+            continue
+        if i2c_bus is None and not role_bus and not ctx.connected_ic_pins \
+                and _is_active_low_led_sink(board, ctx.net_name):
             continue
         speed = getattr(i2c_bus, 'speed_hz', None) if i2c_bus is not None else None
         pull = intent.pull if intent.pull else 'UNKNOWN'
@@ -1211,7 +1229,7 @@ def run_cross_rules(board: BoardIR, fw: FirmwareIR, silicon: Any = None, *,
     findings: List[CrossLayerFinding] = []
     findings.extend(_rule_pp_contention(rows))
     findings.extend(_rule_backpower_sleep(rows, board, fw))
-    findings.extend(_rule_double_no_pullup(rows, fw))
+    findings.extend(_rule_double_no_pullup(rows, board, fw))
     findings.extend(_rule_bootstrap_brick(rows, board))
     findings.extend(_rule_pinmux_illegal(rows, board, fw))
     findings.extend(_rule_adc_overdrive(rows, board))
@@ -1228,6 +1246,32 @@ def run_cross_rules(board: BoardIR, fw: FirmwareIR, silicon: Any = None, *,
     if silicon is not None:
         notes.append(f'user-selected silicon override: '
                      f'{getattr(silicon, "part_number", "unknown")}')
+    matched_pin_count = sum(1 for row in rows if row.intent is not None)
+    has_clock_check = fw.clock.hse_enabled is True
+    has_hw_strap_check = any(
+        (row.ctx.ext_pullup_ohm is not None or row.ctx.ext_pulldown_ohm is not None)
+        for row in rows
+        if (row.pin_spec is not None and bool(getattr(row.pin_spec, 'strapping', None)))
+        or 'BOOT0' in _norm(row.ctx.pin_name)
+    )
+    has_hw_divider_or_rail_check = any(
+        row.ctx.divider_voltage_v is not None for row in rows
+    )
+    inconclusive = (
+        len(sink.items) == 0
+        and matched_pin_count == 0
+        and (
+            not board.mcus
+            or len(fw.pins) > 0
+            or not (has_clock_check or has_hw_strap_check or has_hw_divider_or_rail_check)
+        )
+    )
+    if inconclusive:
+        notes.append(
+            'INCONCLUSIVE: 0 cross-layer pin pairs matched between schematic and '
+            'firmware (treat PASS with caution; use --strict to fail on inconclusive).'
+        )
+
     return CoVerifyResult(
         findings=sink.items,
         incomplete=_incomplete(rows, board, fw),
@@ -1236,4 +1280,6 @@ def run_cross_rules(board: BoardIR, fw: FirmwareIR, silicon: Any = None, *,
         firmware_summary=_firmware_summary(fw),
         smt_backend='none',
         strict=strict,
+        matched_pin_count=matched_pin_count,
+        inconclusive=inconclusive,
     )

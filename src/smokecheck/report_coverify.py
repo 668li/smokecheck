@@ -302,7 +302,7 @@ def render_coverify_report(
 
     fw_root = Path(fw_path) if fw_path is not None else None
     status = result.status
-    status_cls = 'pass' if result.passed else 'fail'
+    status_cls = 'pass' if status == 'PASS' else ('warn' if status == 'INCONCLUSIVE' else 'fail')
     domain_svg = _domain_svg(result, board)
     pin_cards = _pin_cards_html(result, board)
     fw_pane = _firmware_pane_html(result, fw, fw_root)
@@ -339,6 +339,7 @@ h1 {{ margin: 0; font-size: 24px; }}
 .card .k {{ display: block; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }}
 .card .v {{ display: block; font-size: 24px; font-weight: 700; margin-top: 4px; }}
 .status-pass {{ border-color: rgba(34,197,94,.45); }} .status-pass .v {{ color: var(--pass); }}
+.status-warn {{ border-color: rgba(245,158,11,.55); }} .status-warn .v {{ color: var(--warn); }}
 .status-fail {{ border-color: rgba(239,68,68,.55); }} .status-fail .v {{ color: var(--smoke); }}
 .c-smoke .v {{ color: var(--smoke); }} .c-warn .v {{ color: var(--warn); }}
 .dual {{ display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 22px; }}

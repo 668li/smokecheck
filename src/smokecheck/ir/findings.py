@@ -80,6 +80,8 @@ class CoVerifyResult:
     firmware_summary: Dict[str, Any] = field(default_factory=dict)
     smt_backend: str = 'none'  # 'none' | 'builtin' | 'z3'
     strict: bool = False
+    matched_pin_count: int = -1
+    inconclusive: bool = False
 
     @property
     def smoke_count(self) -> int:
@@ -93,22 +95,28 @@ class CoVerifyResult:
     def exit_code(self) -> int:
         if self.smoke_count > 0:
             return 1
-        if self.strict and self.warn_count > 0:
+        if self.strict and (self.warn_count > 0 or self.inconclusive):
             return 1
         return 0
 
     @property
     def passed(self) -> bool:
-        return self.exit_code == 0
+        return self.status == 'PASS'
 
     @property
     def status(self) -> str:
-        return 'PASS' if self.passed else 'FAIL'
+        if self.smoke_count > 0 or (self.strict and self.warn_count > 0):
+            return 'FAIL'
+        if self.inconclusive:
+            return 'INCONCLUSIVE'
+        return 'PASS'
 
     def to_dict(self) -> Dict[str, Any]:
         return {
             'status': self.status,
             'passed': self.passed,
+            'inconclusive': self.inconclusive,
+            'matched_pin_count': self.matched_pin_count,
             'exit_code': self.exit_code,
             'strict': self.strict,
             'smt_backend': self.smt_backend,

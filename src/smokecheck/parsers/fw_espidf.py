@@ -151,40 +151,122 @@ def _parse_sdkconfig_files(files: List[Path]) -> Tuple[Optional[str], ClockConfi
     return mcu_target, clock, features, notes
 
 
-def _collect_defines(code_files: List[Path], pins: Dict[str, FirmwarePinIntent], notes: List[str]) -> Dict[str, int]:
+_GPIO_PIN_MACRO_TOKENS = (
+    'GPIO', 'PIN', 'SDA', 'SCL', 'SCK', 'CLK', 'MOSI', 'MISO',
+    'CS', 'TX', 'RX', 'ADC', 'EN', 'RST',
+)
+_GPIO_ENUM_CONST_RE = re.compile(
+    r'^\s*static\s+const\s+(?:int|gpio_num_t|uint8_t|int8_t)\s+'
+    r'([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:GPIO_NUM_(\d+)|(\d+))\s*;'
+)
+_ENUM_BLOCK_RE = re.compile(r'\benum\b(?:\s+[A-Za-z_]\w*)?\s*\{([^}]*)\}', re.DOTALL)
+_DEFINE_INT_RE = re.compile(
+    r'^\s*#\s*define\s+([A-Za-z_][A-Za-z0-9_]*)\s+(0[xX][0-9a-fA-F]+|\d+)[uUlL]*\b'
+)
+
+
+def _record_pin_macro(macro: str, num: int, fname: str, lineno: int,
+                      explicit_gpio: bool, defines: Dict[str, int],
+                      pins: Dict[str, FirmwarePinIntent]) -> None:
+    if not (0 <= num <= 55):
+        return
+    up = macro.upper()
+    if explicit_gpio or any(tok in up for tok in _GPIO_PIN_MACRO_TOKENS):
+        defines[macro] = num
+        pin_name = f'GPIO{num}'
+        if pin_name not in pins:
+            pins[pin_name] = FirmwarePinIntent(
+                pin_name=pin_name,
+                source_loc=f'{fname}:{lineno}',
+                mode='UNKNOWN',
+                pull='UNKNOWN',
+            )
+
+
+def _collect_defines(
+    code_files: List[Path],
+    pins: Dict[str, FirmwarePinIntent],
+    notes: List[str],
+) -> Tuple[Dict[str, int], Dict[str, int]]:
     defines: Dict[str, int] = {}
+    int_consts: Dict[str, int] = {}
     for path in code_files:
         text = _strip_comments(_read_text(path))
+        fname = path.name
         for lineno, line in enumerate(text.splitlines(), start=1):
+            m_hex = _DEFINE_INT_RE.match(line)
+            if m_hex:
+                val = _parse_int_literal(m_hex.group(2))
+                if val is not None and 0 <= val <= 0x7F:
+                    int_consts[m_hex.group(1)] = val
             m = _DEFINE_RE.match(line)
-            if not m:
-                continue
-            macro = m.group(1)
-            val_str = m.group(2) if m.group(2) is not None else m.group(3)
-            if val_str is None:
-                continue
-            num = int(val_str)
-            if not (0 <= num <= 55):
-                continue
-            # Only treat macros that look like pin names as GPIO definitions.
-            up = macro.upper()
-            if (m.group(2) is not None
-                    or any(tok in up for tok in ('GPIO', 'PIN', 'SDA', 'SCL', 'SCK', 'CLK', 'MOSI', 'MISO', 'CS', 'TX', 'RX', 'ADC', 'EN', 'RST'))):
-                defines[macro] = num
-                pin_name = f'GPIO{num}'
-                if pin_name not in pins:
-                    pins[pin_name] = FirmwarePinIntent(
-                        pin_name=pin_name,
-                        source_loc=f'{path.name}:{lineno}',
-                        mode='UNKNOWN',
-                        pull='UNKNOWN',
+            if m:
+                val_str = m.group(2) if m.group(2) is not None else m.group(3)
+                if val_str is not None:
+                    _record_pin_macro(
+                        m.group(1), int(val_str), fname, lineno,
+                        m.group(2) is not None, defines, pins,
                     )
-    return defines
+                continue
+            mc = _GPIO_ENUM_CONST_RE.match(line)
+            if mc:
+                val_str = mc.group(2) if mc.group(2) is not None else mc.group(3)
+                if val_str is not None:
+                    _record_pin_macro(
+                        mc.group(1), int(val_str), fname, lineno,
+                        mc.group(2) is not None, defines, pins,
+                    )
+        for em in _ENUM_BLOCK_RE.finditer(text):
+            body = em.group(1)
+            base_line = _find_lineno(text, em.start())
+            next_val = 0
+            for item_raw in body.split(','):
+                item = item_raw.strip()
+                if not item:
+                    continue
+                if '=' in item:
+                    name_part, _, rhs = item.partition('=')
+                    name_part = name_part.strip()
+                    rhs = rhs.strip()
+                    if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', name_part):
+                        continue
+                    gm = _GPIO_NUM_RE.fullmatch(rhs)
+                    if gm:
+                        val = int(gm.group(1))
+                        explicit = True
+                    else:
+                        val = _parse_int_literal(rhs)
+                        explicit = False
+                    if val is None:
+                        continue
+                    next_val = val + 1
+                else:
+                    if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', item):
+                        continue
+                    name_part = item
+                    val = next_val
+                    explicit = False
+                    next_val += 1
+                if 0 <= val <= 0x7F:
+                    int_consts[name_part] = val
+                _record_pin_macro(name_part, val, fname, base_line, explicit, defines, pins)
+    return defines, int_consts
+
+
+def _resolve_i2c_addr_token(token: str, int_consts: Dict[str, int]) -> Optional[int]:
+    t = token.strip()
+    val = _parse_int_literal(t)
+    if val is None:
+        val = int_consts.get(t)
+    if val is not None and 0x03 <= val <= 0x7F:
+        return val
+    return None
 
 
 def _scan_c_files(
     code_files: List[Path],
     defines: Dict[str, int],
+    int_consts: Dict[str, int],
     pins: Dict[str, FirmwarePinIntent],
     buses: List[BusConfig],
     features: FeatureFlags,
@@ -201,16 +283,19 @@ def _scan_c_files(
         fname = path.name
         cleaned_sources.append((fname, clean))
         file_targets: List[int] = []
-        for m in re.finditer(r'\.device_address\s*=\s*(0[xX][0-9a-fA-F]+|\d+)', clean):
-            addr = _parse_int_literal(m.group(1))
-            if addr is not None and 0 <= addr <= 0x7F:
+        for m in re.finditer(r'\.device_address\s*=\s*([A-Za-z0-9_]+)', clean):
+            addr = _resolve_i2c_addr_token(m.group(1), int_consts)
+            if addr is not None:
                 if addr not in file_targets:
                     file_targets.append(addr)
                 if addr not in project_i2c_targets:
                     project_i2c_targets.append(addr)
-        for m in re.finditer(r'\bi2c_master_(?:write_to_device|read_from_device|write_read_device|probe)\s*\([^,]+,\s*(0[xX][0-9a-fA-F]+|\d+)', clean):
-            addr = _parse_int_literal(m.group(1))
-            if addr is not None and 0 <= addr <= 0x7F:
+        for m in re.finditer(
+                r'\bi2c_master_(?:write_to_device|read_from_device|write_read_device|probe)\s*'
+                r'\([^,]+,\s*([A-Za-z0-9_]+)',
+                clean):
+            addr = _resolve_i2c_addr_token(m.group(1), int_consts)
+            if addr is not None:
                 if addr not in file_targets:
                     file_targets.append(addr)
                 if addr not in project_i2c_targets:
@@ -219,7 +304,7 @@ def _scan_c_files(
 
     for fname, clean in cleaned_sources:
 
-        # 1. gpio_set_direction(pin, mode) & gpio_set_pull_mode(pin, pull)
+        # 1. gpio_set_direction / gpio_set_pull_mode / gpio_set_level
         for m in re.finditer(r'\bgpio_set_direction\s*\(\s*([^,]+?)\s*,\s*([A-Z0-9_]+)\s*\)', clean):
             pin = _resolve_gpio_token(m.group(1), defines)
             lineno = _find_lineno(clean, m.start())
@@ -230,6 +315,17 @@ def _scan_c_files(
                     pins[pin] = FirmwarePinIntent(pin_name=pin, source_loc=f'{fname}:{lineno}', mode=mode)
                 else:
                     cur.mode = mode
+                    cur.source_loc = f'{fname}:{lineno}'
+
+        for m in re.finditer(r'\bgpio_set_level\s*\(\s*([^,]+?)\s*,', clean):
+            pin = _resolve_gpio_token(m.group(1), defines)
+            lineno = _find_lineno(clean, m.start())
+            if pin:
+                cur = pins.get(pin)
+                if cur is None:
+                    pins[pin] = FirmwarePinIntent(pin_name=pin, source_loc=f'{fname}:{lineno}', mode='OUTPUT_PP')
+                elif cur.mode == 'UNKNOWN':
+                    cur.mode = 'OUTPUT_PP'
                     cur.source_loc = f'{fname}:{lineno}'
 
         for m in re.finditer(r'\bgpio_set_pull_mode\s*\(\s*([^,]+?)\s*,\s*([A-Z0-9_]+)\s*\)', clean):
@@ -315,6 +411,45 @@ def _scan_c_files(
                     source_loc=f'{fname}:{lineno}',
                 ))
 
+        # 3b. Struct-member assignments (e.g. `conf.sda_io_num = PIN_SDA;`)
+        for var_name in sorted({
+                m.group(1) for m in re.finditer(r'\b(\w+)\s*\.\s*(?:sda|scl)_io_num\s*=', clean)
+        }):
+            if any(b.instance == var_name and b.bus_type == 'I2C' for b in buses):
+                continue
+            sda_m = re.search(rf'\b{re.escape(var_name)}\s*\.\s*sda_io_num\s*=\s*([A-Za-z0-9_]+)', clean)
+            scl_m = re.search(rf'\b{re.escape(var_name)}\s*\.\s*scl_io_num\s*=\s*([A-Za-z0-9_]+)', clean)
+            spd_m = re.search(rf'\b{re.escape(var_name)}\s*\.\s*(?:master\.)?clk_speed\s*=\s*([0-9_]+)', clean)
+            pu_sda = re.search(rf'\b{re.escape(var_name)}\s*\.\s*sda_pullup_en\s*=\s*([A-Za-z0-9_]+)', clean)
+            pu_scl = re.search(rf'\b{re.escape(var_name)}\s*\.\s*scl_pullup_en\s*=\s*([A-Za-z0-9_]+)', clean)
+            bus_pins: Dict[str, str] = {}
+            lineno = _find_lineno(clean, (sda_m or scl_m).start()) if (sda_m or scl_m) else 1
+            for role, tok_m, pu_m in (('sda', sda_m, pu_sda), ('scl', scl_m, pu_scl)):
+                if not tok_m:
+                    continue
+                pin = _resolve_gpio_token(tok_m.group(1), defines)
+                if pin:
+                    bus_pins[role] = pin
+                    pull = 'UP' if (pu_m and ('ENABLE' in pu_m.group(1).upper() or pu_m.group(1).lower() in ('1', 'true'))) else 'NONE'
+                    pins[pin] = FirmwarePinIntent(
+                        pin_name=pin,
+                        source_loc=f'{fname}:{lineno}',
+                        mode='AF_OD',
+                        pull=pull,
+                        af_peripheral=f'I2C_{role.upper()}',
+                        bus_name=var_name,
+                    )
+            if bus_pins:
+                speed = int(spd_m.group(1).replace('_', '')) if spd_m else None
+                buses.append(BusConfig(
+                    bus_type='I2C',
+                    instance=var_name,
+                    pins=bus_pins,
+                    speed_hz=speed,
+                    i2c_targets_7bit=tuple(i2c_targets),
+                    source_loc=f'{fname}:{lineno}',
+                ))
+
         # 4. spi_bus_config_t (SPI / QSPI)
         spi_bus_matches = list(re.finditer(r'spi_bus_config_t\s+(\w+)\s*=\s*\{(.*?)\};', clean, re.DOTALL))
         for m in spi_bus_matches:
@@ -367,6 +502,11 @@ def _scan_c_files(
             lineno = _find_lineno(clean, m.start())
             ch = int(m.group(1))
             notes.append(f'ADC2_CHANNEL_{ch} configured at {fname}:{lineno}')
+        if 'ADC_UNIT_2' in clean:
+            for m in re.finditer(r'\badc_oneshot_config_channel\s*\([^,]+,\s*ADC_CHANNEL_(\d+)', clean):
+                lineno = _find_lineno(clean, m.start())
+                ch = int(m.group(1))
+                notes.append(f'ADC2_CHANNEL_{ch} configured at {fname}:{lineno}')
         if re.search(r'\besp_(?:deep|light)_sleep_start\b', clean):
             low_power.append(f'esp_sleep@{fname}:1')
 
@@ -398,8 +538,8 @@ def parse_espidf(path_or_dir: Any) -> FirmwareIR:
     mcu_target, clock, features, notes = _parse_sdkconfig_files(sdk_files)
     pins: Dict[str, FirmwarePinIntent] = {}
     buses: List[BusConfig] = []
-    defines = _collect_defines(code_files, pins, notes)
-    _scan_c_files(code_files, defines, pins, buses, features, notes)
+    defines, int_consts = _collect_defines(code_files, pins, notes)
+    _scan_c_files(code_files, defines, int_consts, pins, buses, features, notes)
 
     return FirmwareIR(
         source_kind='espidf',

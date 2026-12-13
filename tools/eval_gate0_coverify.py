@@ -42,8 +42,12 @@ def find_root_schematics(repo_dir: Path) -> list[Path]:
     roots = [p for p in schs if p.resolve() not in referenced]
     if not roots:
         roots = schs
-    # Prefer schematics that also contain a sheet or sit higher in the directory tree.
-    roots.sort(key=lambda p: (len(p.parts), len(p.name)))
+    # Prefer hierarchical root schematics (containing `(sheet` or `Sheetfile`) ahead of orphan pages.
+    has_sheet = {
+        p: bool(re.search(r'\(sheet\s', p.read_text(encoding='utf-8', errors='ignore')))
+        for p in roots
+    }
+    roots.sort(key=lambda p: (0 if has_sheet[p] else 1, len(p.parts), len(p.name)))
     return roots
 
 

@@ -311,6 +311,44 @@ class HierarchyKicadTests(TmpMixin, unittest.TestCase):
                     if top != 'smokecheck':
                         self.assertIn(top, stdlib, f'{rel} imports {top}')
 
+    def test_multi_unit_mcu_merge_and_xiao_pin_aliases(self) -> None:
+        multi = self.write(
+            'multi_unit.kicad_sch',
+            '''(kicad_sch (version 20240108) (generator eeschema)
+  (lib_symbols
+    (symbol "power:+3.3V" (pin_names (offset 0)) (property "Reference" "#PWR") (property "Value" "+3.3V")
+      (symbol "+3.3V_0_1" (pin power_in line (at 0 0 90) (length 0) (name "+3.3V" (effects (font (size 1 1)))) (number "1" (effects (font (size 1 1))))))
+    )
+    (symbol "MCU:STM32H743"
+      (symbol "STM32H743_1_1" (pin power_in line (at 0 0 0) (length 2.54) (name "VDD" (effects (font (size 1 1)))) (number "11" (effects (font (size 1 1))))))
+      (symbol "STM32H743_2_1" (pin bidirectional line (at 0 0 0) (length 2.54) (name "PA1" (effects (font (size 1 1)))) (number "24" (effects (font (size 1 1))))))
+    )
+    (symbol "Seeed:XIAO_ESP32C3"
+      (symbol "XIAO_ESP32C3_1_1"
+        (pin power_in line (at 0 0 0) (length 2.54) (name "3V3" (effects (font (size 1 1)))) (number "12" (effects (font (size 1 1)))))
+        (pin bidirectional line (at 0 -2.54 0) (length 2.54) (name "D4" (effects (font (size 1 1)))) (number "5" (effects (font (size 1 1)))))
+        (pin bidirectional line (at 0 -5.08 0) (length 2.54) (name "D9" (effects (font (size 1 1)))) (number "10" (effects (font (size 1 1)))))
+      )
+    )
+  )
+  (symbol (lib_id "MCU:STM32H743") (at 0 0 0) (unit 1) (property "Reference" "U1") (property "Value" "STM32H743VIT6"))
+  (symbol (lib_id "MCU:STM32H743") (at 30 0 0) (unit 2) (property "Reference" "U1") (property "Value" "STM32H743VIT6"))
+  (symbol (lib_id "power:+3.3V") (at -2.54 0 0) (unit 1) (property "Reference" "#PWR1") (property "Value" "+3.3V"))
+  (wire (pts (xy -2.54 0) (xy 0 0)))
+  (symbol (lib_id "Seeed:XIAO_ESP32C3") (at 60 0 0) (unit 1) (property "Reference" "U2") (property "Value" "XIAO ESP32-C3"))
+  (symbol (lib_id "power:+3.3V") (at 57.46 0 0) (unit 1) (property "Reference" "#PWR2") (property "Value" "+3.3V"))
+  (wire (pts (xy 57.46 0) (xy 60 0)))
+)''',
+        )
+        board = extract_board_ir(multi)
+        u1 = next(m for m in board.mcus if m.ref == 'U1')
+        self.assertIn('PA1', u1.pin_contexts)
+        self.assertAlmostEqual(u1.pin_contexts['PA1'].vdd_domain_v or 0.0, 3.3)
+        u2 = next(m for m in board.mcus if m.ref == 'U2')
+        self.assertIn('GPIO6', u2.pin_contexts)
+        self.assertIn('GPIO9', u2.pin_contexts)
+        self.assertIn('D4', u2.pin_contexts)
+
 
 if __name__ == '__main__':
     unittest.main()

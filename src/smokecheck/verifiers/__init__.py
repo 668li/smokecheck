@@ -120,6 +120,8 @@ def run_coverify_with_context(
                 continue
             by_key[key] = len(result.findings)
             result.findings.append(finding)
+        if result.findings:
+            result.inconclusive = False
 
     return result, board, fw
 

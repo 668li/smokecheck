@@ -229,6 +229,54 @@ class DtsAndEspIdfTests(TmpCase):
         i2c_bus = next(b for b in ir_esp.buses if b.bus_type == 'I2C')
         self.assertEqual(i2c_bus.i2c_targets_7bit, (0x68,))
 
+    def test_m25_cubemx_hse_sai_slave_espidf_v5_and_stm32_guard(self):
+        ioc = self.write(
+            'mixer.ioc',
+            'Mcu.UserName=STM32H743VITx\n'
+            'PH0-OSC_IN.Mode=HSE-External-Oscillator\n'
+            'PH0-OSC_IN.Signal=RCC_OSC_IN\n'
+            'RCC.HSE_VALUE=25000000\n'
+            'RCC.PLLSourceVirtual=RCC_PLLSOURCE_HSE\n'
+            'PD0.Mode=SAI_A_AsyncSlave\n'
+            'PD0.Signal=SAI3_SCK_A\n'
+            'PD7.Signal=SPDIFRX1_IN0\n',
+        )
+        ir_ioc = parse_ioc(ioc)
+        self.assertTrue(ir_ioc.clock.hse_enabled)
+        self.assertEqual(ir_ioc.clock.hse_freq_hz, 25_000_000.0)
+        self.assertEqual(ir_ioc.pins['PD0'].mode, 'INPUT')
+        self.assertEqual(ir_ioc.pins['PD7'].mode, 'INPUT')
+
+        # Bare STM32 HAL C directory must NOT misroute to ESP-IDF
+        stm_dir = self.tmp / 'stm32_bare'
+        stm_dir.mkdir()
+        (stm_dir / 'main.c').write_text('#include "stm32f0xx_hal.h"\n#define FOCUS_MAX 32\nint main(){return 0;}\n', encoding='utf-8')
+        with self.assertRaises(InputError):
+            load_firmware(stm_dir)
+
+        # ESP-IDF v5 enum + symbolic I2C addr + gpio_set_level + ADC_UNIT_2
+        v5_dir = self.tmp / 'esp_v5'
+        (v5_dir / 'main').mkdir(parents=True)
+        (v5_dir / 'sdkconfig.defaults').write_text('CONFIG_IDF_TARGET="esp32c6"\n', encoding='utf-8')
+        (v5_dir / 'main' / 'main.c').write_text(
+            '#include "driver/i2c_master.h"\n'
+            '#include "esp_adc/adc_oneshot.h"\n'
+            '#define BME280_ADDR 0x76\n'
+            'enum { CHARGE_EN_PIN = 4, I2C_TIMEOUT_MS = 50 };\n'
+            'i2c_device_config_t dev_cfg = { .device_address = BME280_ADDR };\n'
+            'void app_main(void) {\n'
+            '  esp_wifi_init(0);\n'
+            '  gpio_set_level(CHARGE_EN_PIN, 0);\n'
+            '  adc_oneshot_unit_init_cfg_t init = { .unit_id = ADC_UNIT_2 };\n'
+            '  adc_oneshot_config_channel(h, ADC_CHANNEL_1, &c);\n'
+            '}\n',
+            encoding='utf-8',
+        )
+        v5_ir = load_firmware(v5_dir)
+        self.assertEqual(v5_ir.pins['GPIO4'].mode, 'OUTPUT_PP')
+        self.assertNotIn('GPIO50', v5_ir.pins)
+        self.assertTrue(any('ADC2_CHANNEL_1 configured' in n for n in v5_ir.notes))
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -284,6 +284,19 @@ class RatingUnitAndPropertyTests(support.TmpMixin, unittest.TestCase):
         self.assertEqual(len(derate_smoke), 1)
         self.assertEqual(derate_smoke[0].severity, 'SMOKE')
 
+    def test_suffixed_power_rails_and_word_bounded_signals(self):
+        from smokecheck.kicad_parser import _power_voltage
+        for net, expected in (
+            ('+3V3_ESP', 3.3),
+            ('+3V3_LOGIC', 3.3),
+            ('+5V_SYS', 5.0),
+            ('+5V_CART', 5.0),
+            ('3V3_SENSOR', 3.3),
+        ):
+            self.assertAlmostEqual(_power_voltage(net), expected, msg=net)
+        for sig in ('5V_EN', '3V3_EN', 'SDA_3V3', '5V_SENSE', '5V_PG'):
+            self.assertIsNone(_power_voltage(sig), msg=sig)
+
 
 if __name__ == '__main__':
     unittest.main()

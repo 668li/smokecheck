@@ -2,13 +2,36 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, List, Optional
+import re
+from typing import Any, List, Optional, Sequence
 
 from ..ir.firmware_ir import ClockConfig, FeatureFlags, FirmwareIR
 from ..physics import InputError
 from .fw_dts import parse_dts
 from .fw_espidf import parse_espidf
 from .fw_ioc import parse_ioc
+
+_ESPIDF_MARKER_RE = re.compile(
+    r'\b(?:'
+    r'GPIO_NUM_\d+|gpio_config_t|gpio_set_direction|gpio_set_level|'
+    r'i2c_config_t|i2c_master_bus_config_t|i2c_device_config_t|'
+    r'spi_bus_config_t|esp_wifi_(?:init|start|connect)|'
+    r'esp_(?:deep|light)_sleep_start|ADC_UNIT_2|adc_oneshot_unit_init_cfg_t'
+    r')\b|driver/(?:gpio|i2c|i2c_master|spi_master|adc)\.h|esp_adc/adc_oneshot\.h|esp_err\.h'
+)
+
+
+def _looks_like_espidf_sources(c_files: Sequence[Path]) -> bool:
+    for path in c_files[:60]:
+        if path.name.lower().startswith(('cmsis_', 'core_cm', 'system_stm32', 'stm32')):
+            continue
+        try:
+            text = path.read_text(encoding='utf-8-sig', errors='ignore')
+        except OSError:
+            continue
+        if _ESPIDF_MARKER_RE.search(text):
+            return True
+    return False
 
 
 def _merge_firmware_irs(irs: List[FirmwareIR]) -> FirmwareIR:
@@ -104,7 +127,7 @@ def load_firmware(path: Any) -> FirmwareIR:
         irs.append(parse_ioc(ioc))
     for dts in dtss:
         irs.append(parse_dts(dts))
-    if sdks or (not iocs and not dtss and c_files):
+    if sdks or (not iocs and not dtss and _looks_like_espidf_sources(c_files)):
         irs.append(parse_espidf(p))
 
     if not irs:

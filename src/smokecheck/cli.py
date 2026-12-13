@@ -249,7 +249,9 @@ def format_coverify(path: Any, res: Any) -> str:
     if res.notes:
         lines.append('notes:')
         lines.extend(f'  - {note}' for note in res.notes)
-    lines.append(f'Result: {res.status} ({res.smoke_count} SMOKE, {res.warn_count} WARN{mode})')
+    matched_info = (f', matched_pins={res.matched_pin_count}'
+                    if getattr(res, 'matched_pin_count', -1) >= 0 else '')
+    lines.append(f'Result: {res.status} ({res.smoke_count} SMOKE, {res.warn_count} WARN{matched_info}{mode})')
     return '\n'.join(lines)
 
 
