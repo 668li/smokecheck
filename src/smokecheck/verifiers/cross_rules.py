@@ -388,6 +388,8 @@ def _rule_backpower_sleep(rows: Sequence[_PinRow], board: BoardIR,
     for row in rows:
         rows_by_mcu.setdefault(row.mcu.ref, []).append(row)
     for switch in board.power_switches:
+        if not switch.en_net:
+            continue
         for mcu_ref, mcu_rows in rows_by_mcu.items():
             en_rows = [row for row in mcu_rows if row.ctx.net_name == switch.en_net]
             if not en_rows:
@@ -722,6 +724,13 @@ def _supports_af_normalized(chip: Any, spec: Any, pin_name: str, af: str) -> Opt
         suffix = f'_IN{m_adc.group(1)}'
         channels = tuple(getattr(spec, 'adc_channels', ()) or ())
         if any(_norm(ch).endswith(suffix) or _norm(ch) == af_up for ch in channels):
+            return True
+    if af_up == 'ADC':
+        channels = tuple(getattr(spec, 'adc_channels', ()) or ())
+        return bool(channels or getattr(spec, 'adc_unit', None) is not None)
+    if re.fullmatch(r'(?:I2C|SPI|USART|UART|TIM|CAN|FDCAN|QUADSPI|OCTOSPI|SDMMC|SAI)\d*', af_up):
+        af_keys = getattr(spec, 'af_map', {}) or {}
+        if any(_norm(k) == af_up or _norm(k).startswith(af_up + '_') for k in af_keys):
             return True
     if af_up in ('OTG_FS', 'OTG_HS'):
         af_keys = getattr(spec, 'af_map', {}) or {}
@@ -1277,7 +1286,7 @@ def run_cross_rules(board: BoardIR, fw: FirmwareIR, silicon: Any = None, *,
             or row.intent.bus_name is not None
         )
     )
-    has_clock_check = fw.clock.hse_enabled is True
+    has_clock_check = bool(board.mcus) and (fw.clock.hse_enabled is True)
     inconclusive = (
         len(sink.items) == 0
         and matched_pin_count == 0

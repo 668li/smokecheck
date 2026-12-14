@@ -158,6 +158,8 @@ def _build_contracts(board: BoardIR, fw: FirmwareIR,
         for row in rows:
             rows_by_mcu.setdefault(row.mcu.ref, []).append(row)
         for switch in board.power_switches:
+            if not switch.en_net:
+                continue
             load_set = {str(ref).upper() for ref in switch.load_ics}
             if not load_set:
                 continue
@@ -432,7 +434,7 @@ def _z3_check(z3: Any, contract: _Contract) -> Optional[Tuple[bool, Dict[str, An
                 z3.And(var(state, 'driven'), var(state, 'pin_high')),
                 contract.v_pin,
                 z3.If(
-                    z3.And(z3.Not(var(state, 'driven')), contract.always_on_pullup),
+                    contract.always_on_pullup,
                     contract.v_pin,
                     0.0,
                 ),

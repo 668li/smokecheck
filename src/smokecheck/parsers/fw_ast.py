@@ -524,7 +524,7 @@ def _analyze_c_cpp_tree(
                         indices = _hal_pin_indices(_text(st.get('Pin'), src))
                         mode = _HAL_MODES.get(_text(st.get('Mode'), src).strip(), 'UNKNOWN')
                         pull = _HAL_PULLS.get(_text(st.get('Pull'), src).strip(), 'UNKNOWN')
-                        af = _af_from_hal_const(_text(st.get('Alternate'), src))
+                        af = _af_from_hal_const(_text(st.get('Alternate'), src)) if mode in ('AF_PP', 'AF_OD') else None
                         for idx in indices:
                             _merge_intent(pins, FirmwarePinIntent(
                                 pin_name=f'P{port}{idx}',
@@ -807,7 +807,7 @@ def _analyze_rust_tree(
     pin_aliases: Dict[str, str] = {}
     for node in _walk_nodes(tree_root):
         if node.type == 'let_declaration':
-            pat = _text(node.child_by_field_name('pattern'), src).strip().lstrip('mut ').strip()
+            pat = _text(node.child_by_field_name('pattern'), src).strip().removeprefix('mut ').strip()
             val = node.child_by_field_name('value')
             if re.fullmatch(r'[A-Za-z_]\w*', pat) and val is not None:
                 tok = _rust_pin_token(val, src, pin_aliases)
@@ -934,7 +934,8 @@ def _collect_source_files(path_or_dir: Path) -> List[Path]:
     for p in sorted(path_or_dir.rglob('*')):
         if not p.is_file():
             continue
-        if any(part in _SKIP_DIRS or part.lower() in _SKIP_DIRS_ICASE for part in p.parts):
+        rel_parts = p.relative_to(path_or_dir).parts
+        if any(part in _SKIP_DIRS or part.lower() in _SKIP_DIRS_ICASE for part in rel_parts):
             continue
         if p.name.lower().startswith(_SKIP_FILE_PREFIXES):
             continue

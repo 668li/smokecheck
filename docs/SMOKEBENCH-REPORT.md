@@ -7,7 +7,7 @@
 All 50 repositories were cloned at `HEAD` into `D:/tmp/smokecheck-v1/smokebench-repos` with full commit provenance recorded in `docs/smokebench-manifest.json` (1:1 match across all 50 directories).
 
 - **Crashes**: `0 / 50`
-- **Overall Verdicts**: `31 PASS`, `7 FAIL`, `6 INCONCLUSIVE` (missing matched pin intents or generic connector symbols), `6 UNSUPPORTED_INPUT` (boards without a detectable MCU/supported firmware root in the selected schematic)
+- **Overall Verdicts**: `28 PASS`, `7 FAIL`, `9 INCONCLUSIVE` (0 matched pin checks, including 3 zero-MCU schematics where HSE was ignored), `6 UNSUPPORTED_INPUT` (`4` boards without a detectable MCU/supported firmware root + `2` `.dts` parse `InputError`s)
 - **Hierarchical Multi-Sheet Designs (`sheet_count > 1`)**: `11 / 50`
 - **`.kicad_pcb` DNP Enrichment Active**: `43 / 50`
 - **Z3 4-State SMT Backend Active**: `44 / 50`
@@ -21,7 +21,7 @@ All 50 repositories were cloned at `HEAD` into `D:/tmp/smokecheck-v1/smokebench-
 
 ## 2. Real-World 50-Repo Triage & False-Positive Analysis
 
-Out of **38 conclusive** evaluations (`31 PASS + 7 FAIL`, excluding `6 INCONCLUSIVE` and `6 UNSUPPORTED_INPUT`):
+Out of **35 conclusive** evaluations (`28 PASS + 7 FAIL`, excluding `9 INCONCLUSIVE` and `6 UNSUPPORTED_INPUT`):
 
 ### 2.1 Confirmed Cross-Layer Findings (5 Repos, 15 Findings)
 
@@ -41,13 +41,13 @@ Out of **38 conclusive** evaluations (`31 PASS + 7 FAIL`, excluding `6 INCONCLUS
 | `HearnChristian__atmos-sense` | `espidf+espidf-ast` | `2` (`DOUBLE_NO_PULLUP`, `PINMUX_ILLEGAL`) | Repo holds an archived Wokwi ESP32-DevKit simulation sketch (`firmware/v1/sketch.ino` using `SDA=21`, `analogRead(0)`) alongside the actual ESP32-S3 hardware bench firmware (`firmware/bench/04_atmos_node/04_atmos_node.ino` using `Wire.begin(8, 9)`). |
 
 - **False-Positive Rate (counting monorepo cross-pairings strictly as FPs)**:
-  - **Overall Conclusive FPR**: `2 / 38 = 5.26%` (`0 / 36 = 0.0%` across single-board conclusive repos)
-  - **Tier-1 Conclusive (`ioc`/`espidf`)**: `1 / 16 = 6.25%` (`ziteh__moco` cross-board pairing)
+  - **Overall Conclusive FPR**: `2 / 35 = 5.71%` (`0 / 33 = 0.0%` across single-board conclusive repos)
+  - **Tier-1-only Conclusive (`ioc`/`espidf`)**: `1 / 13 = 7.69%` (`ziteh__moco` cross-board pairing)
   - **Tier-2 AST Conclusive (`tree-sitter`)**: `1 / 22 = 4.55%` (`HearnChristian__atmos-sense` `v1` vs `bench` pairing; passes R1 `<= 10%` threshold)
-- **Real-World Parser/Rule Fixes Applied & Regression-Tested Before Final Eval**:
+- **Real-World & Audit Fixes Applied & Regression-Tested Before Final Eval**:
   1. `fw_ioc.py`: Classify CubeMX `GPXTI*` external interrupts and `USB_OTG_HS_ULPI_CK` external PHY clocks as `INPUT` instead of `AF_PP`.
-  2. `cross_rules.py` & `state_smt.py`: Normalize CubeMX `ADC_IN<n>`, `S_TIM<k>_CH<n>_ETR`, and `OTG_FS`/`OTG_HS` aliases against `stm32-data`; exempt high-impedance bleed resistors (`R_pd >= 200 kOhm`, e.g., `1 MOhm` piezo buzzer bleeder) from triggering internal-PUP boot-brick false positives; recognize carrier devboard modules (`STM32_Blue_Pill_DevBoard`, `NUCLEO`, etc.) in `_has_integrated_xtal_module`.
-  3. `fw_ast.py`: Scope C/C++ macro & pin constants per subproject root (`platformio.ini` / `sdkconfig` / `.ioc` / `.ino` / board dir) to eliminate cross-board macro leakage (`IoT12`), preserve CubeMX `USB_DEVICE/Target` directories (case-sensitive `'target'` vs `'Target'`), and skip `archiv`/`archive`/`archived` folders.
+  2. `cross_rules.py` & `state_smt.py`: Normalize bare `'ADC'` (Arduino `analogRead`) against `adc_channels`/`adc_unit`, bare STM32 HAL peripheral prefixes (`I2C1`/`USART1`/`SPI1` -> `<PERIPH>_*`), and CubeMX `ADC_IN<n>`, `S_TIM<k>_CH<n>_ETR`, `OTG_FS`/`OTG_HS` aliases; prevent vacuous `PASS` on 0-MCU schematics (`has_clock_check = bool(board.mcus) and ...`); exempt high-Z bleed resistors (`R_pd >= 200 kOhm`); recognize carrier devboard modules (`STM32_Blue_Pill_DevBoard`, `NUCLEO`, etc.); guard `switch.en_net` non-empty and align `z3`/`builtin` parity on `always_on_pullup`.
+  3. `fw_ast.py` & `fw_loader.py`: Scope C/C++ macro & pin constants per subproject root (`IoT12`), restrict `Alternate` extraction to `AF_PP`/`AF_OD` (no struct-reuse leak), use `removeprefix('mut ')` on Rust let bindings, check `_SKIP_DIRS` on relative paths, preserve `USB_DEVICE/Target`, skip `archiv`/`archive`/`archived`, and copy/merge `FirmwarePinIntent` & `BusConfig` fields cleanly.
 
 ---
 
@@ -57,10 +57,10 @@ Constructed from **35 usable dual-stack base boards** in the 50-repo corpus: **1
 
 | Mode | Precision | Recall | F1 | FPR | TP | FP | FN | TN | Median (ms) | Notes |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| `hw_only` | 100.0% | 16.7% | 28.6% | 0.0% | 25 | 0 | 125 | 50 | 0.47 | No firmware (`FirmwareIR` empty); misses all FW-dependent rules |
-| `tier1_no_dnp_no_ast` | 100.0% | 40.7% | 57.8% | 0.0% | 61 | 0 | 89 | 50 | 0.41 | Drops `.kicad_pcb` DNP awareness and `tree-sitter` AST |
-| `no_smt` | 100.0% | 97.3% | 98.7% | 0.0% | 146 | 0 | 4 | 50 | 0.55 | Deterministic 9-rule engine with DNP + Silicon DB + AST |
-| **`full_v1`** | **100.0%** | **97.3%** | **98.7%** | **0.0%** | **146** | **0** | **4** | **50** | **0.86** | Full v1.0 + symbolic 4-state **Z3** (`smt_backends={"z3": 200}`, `48` formal counterexamples proved) |
+| `hw_only` | 100.0% | 16.7% | 28.6% | 0.0% | 25 | 0 | 125 | 50 | 0.32 | No firmware (`FirmwareIR` empty); misses all FW-dependent rules |
+| `tier1_no_dnp_no_ast` | 100.0% | 40.7% | 57.8% | 0.0% | 61 | 0 | 89 | 50 | 0.33 | Drops `.kicad_pcb` DNP awareness and `tree-sitter` AST |
+| `no_smt` | 100.0% | 97.3% | 98.7% | 0.0% | 146 | 0 | 4 | 50 | 0.36 | Deterministic 9-rule engine with DNP + Silicon DB + AST |
+| **`full_v1`** | **100.0%** | **97.3%** | **98.7%** | **0.0%** | **146** | **0** | **4** | **50** | **0.52** | Full v1.0 + symbolic 4-state **Z3** (`smt_backends={"z3": 200}`, `48` formal counterexamples proved) |
 
 ### Per-Rule Recall (`full_v1` vs Ablations)
 
@@ -82,7 +82,7 @@ Constructed from **35 usable dual-stack base boards** in the 50-repo corpus: **1
 
 ## 4. Symbolic 4-State Z3 & Standalone `ldo-verify` Split
 
-- **Symbolic Z3 Multi-State Reachability (`src/smokecheck/verifiers/state_smt.py`)**: `backpower` contracts now solve symbolic boolean/real state variables (`en_high`, `driven`, `pin_high`, `v_sub`, `v_pin`) across `Reset -> Boot -> Active -> Sleep`: Z3 proves `UNSAT` when `sleep_safe_tristate=True` and `always_on_pullup=False`, and produces a concrete `Sleep` counterexample witness (`en=0, drv=1, hi=1`) otherwise (`0.86 ms` median end-to-end latency on `full_v1`).
+- **Symbolic Z3 Multi-State Reachability (`src/smokecheck/verifiers/state_smt.py`)**: `backpower` contracts now solve symbolic boolean/real state variables (`en_high`, `driven`, `pin_high`, `v_sub`, `v_pin`) across `Reset -> Boot -> Active -> Sleep`: Z3 proves `UNSAT` when `sleep_safe_tristate=True` and `always_on_pullup=False`, and produces a concrete `Sleep` counterexample witness (`en=0, drv=1, hi=1`) otherwise (`0.52 ms` median end-to-end latency on `full_v1`).
 - **Standalone Split (`D:\ldo-verify`)**: Split `ldo_spec.py` into a standalone zero-dependency stdlib package at `D:\ldo-verify` (initial commit `f9e40fd`, `3/3` unit tests passing) while preserving `smokecheck ldo` compatibility via `src/smokecheck/ldo_spec.py`. *(Note: Since the 11th CICEC Huichuang/IECUBE problem later pivoted from LDO to a 0.18 um CMOS comparator on 2026-12-11, `D:\ldo-verify` is retained cleanly as a standalone analog LDO verification reference without adding comparator logic into `SmokeCheck`.)*
 
 ---

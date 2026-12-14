@@ -1,6 +1,7 @@
 '''Auto-detecting firmware IR loader (pure stdlib).'''
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 import re
 from typing import Any, List, Optional, Sequence
@@ -56,7 +57,7 @@ def _merge_firmware_irs(irs: List[FirmwareIR]) -> FirmwareIR:
             mcu_target = ir.mcu_target
         for pin_name, intent in ir.pins.items():
             if pin_name not in pins:
-                pins[pin_name] = intent
+                pins[pin_name] = replace(intent)
             else:
                 cur = pins[pin_name]
                 if cur.mode == 'UNKNOWN' and intent.mode != 'UNKNOWN':
@@ -68,10 +69,26 @@ def _merge_firmware_irs(irs: List[FirmwareIR]) -> FirmwareIR:
                     cur.af_peripheral = intent.af_peripheral
                 if cur.bus_name is None and intent.bus_name is not None:
                     cur.bus_name = intent.bus_name
+                if cur.active_polarity == 'UNKNOWN' and intent.active_polarity != 'UNKNOWN':
+                    cur.active_polarity = intent.active_polarity
+                if cur.sleep_mode is None and intent.sleep_mode is not None:
+                    cur.sleep_mode = intent.sleep_mode
+                if cur.sleep_level is None and intent.sleep_level is not None:
+                    cur.sleep_level = intent.sleep_level
+                if cur.power_ctrl_rail is None and intent.power_ctrl_rail is not None:
+                    cur.power_ctrl_rail = intent.power_ctrl_rail
         for bus in ir.buses:
             bkey = (bus.bus_type, tuple(sorted(bus.pins.items())))
-            if not any((b.bus_type, tuple(sorted(b.pins.items()))) == bkey for b in buses):
-                buses.append(bus)
+            existing = next((b for b in buses if (b.bus_type, tuple(sorted(b.pins.items()))) == bkey), None)
+            if existing is None:
+                buses.append(replace(bus, pins=dict(bus.pins)))
+            else:
+                if existing.speed_hz is None and bus.speed_hz is not None:
+                    existing.speed_hz = bus.speed_hz
+                if not existing.i2c_targets_7bit and bus.i2c_targets_7bit:
+                    existing.i2c_targets_7bit = bus.i2c_targets_7bit
+                if bus.mode_flags:
+                    existing.mode_flags = tuple(dict.fromkeys(list(existing.mode_flags) + list(bus.mode_flags)))
         if clock.hse_freq_hz is None and ir.clock.hse_freq_hz is not None:
             clock.hse_freq_hz = ir.clock.hse_freq_hz
             clock.source_loc = ir.clock.source_loc
@@ -117,7 +134,7 @@ def load_firmware(path: Any) -> FirmwareIR:
             return parse_espidf(p)
         if suffix in ('.c', '.h', '.cpp', '.hpp', '.ino', '.rs'):
             irs_file: List[FirmwareIR] = []
-            if suffix in ('.c', '.h', '.cpp', '.hpp'):
+            if suffix in ('.c', '.h', '.cpp', '.hpp') and _looks_like_espidf_sources([p]):
                 irs_file.append(parse_espidf(p))
             ast_ir = parse_firmware_ast(p)
             if ast_ir is not None:
@@ -128,16 +145,23 @@ def load_firmware(path: Any) -> FirmwareIR:
         raise InputError(f'{p}: unsupported firmware file type')
 
     irs: List[FirmwareIR] = []
-    iocs = sorted(f for f in p.rglob('*.ioc') if f.is_file() and '.git' not in f.parts)
+    skip_rel = {'.git', 'build', 'archiv', 'archive', 'archived'}
+    iocs = sorted(
+        f for f in p.rglob('*.ioc')
+        if f.is_file() and not any(part.lower() in skip_rel for part in f.relative_to(p).parts)
+    )
     dtss = sorted(
         f for f in (list(p.rglob('*.dts')) + list(p.rglob('*.overlay')))
-        if f.is_file() and '.git' not in f.parts
+        if f.is_file() and not any(part.lower() in skip_rel for part in f.relative_to(p).parts)
     )
-    sdks = sorted(f for f in p.rglob('sdkconfig*') if f.is_file() and '.git' not in f.parts)
+    sdks = sorted(
+        f for f in p.rglob('sdkconfig*')
+        if f.is_file() and not any(part.lower() in skip_rel for part in f.relative_to(p).parts)
+    )
     c_files = sorted(
         f for f in p.rglob('*')
         if f.is_file() and f.suffix.lower() in ('.c', '.h', '.cpp', '.hpp', '.ino', '.rs')
-        and '.git' not in f.parts and 'build' not in f.parts
+        and not any(part.lower() in skip_rel for part in f.relative_to(p).parts)
     )
 
     for ioc in iocs:

@@ -801,6 +801,54 @@ class RedTeamRound1RegressionTests(unittest.TestCase):
         f_bp = fw({'PA1': intent(pin_name='PA1', mode='OUTPUT_PP')}, clock=ClockConfig(hse_enabled=True))
         self.assertEqual(rules(run(b_bp, f_bp)), [])
 
+    def test_m3_redteam_p0_remediations(self):
+        from smokecheck.silicon_db import lookup_chip
+
+        # P0-1: Bare AF='ADC' (from Arduino analogRead) is valid on ADC-capable ESP32-S3 GPIO1, illegal on GPIO0
+        s3_spec = lookup_chip('ESP32-S3')
+        b_s3 = board([McuIR(
+            ref='U1', value='ESP32-S3', silicon_spec=s3_spec,
+            pin_contexts={
+                'GPIO1': ctx(pin_name='GPIO1', net='VSENS'),
+                'GPIO0': ctx(pin_name='GPIO0', net='STRAP'),
+            },
+        )])
+        self.assertEqual(rules(run(b_s3, fw({'GPIO1': intent(pin_name='GPIO1', mode='ANALOG', af='ADC')}))), [])
+        self.assertEqual(rules(run(b_s3, fw({'GPIO0': intent(pin_name='GPIO0', mode='ANALOG', af='ADC')}))), ['FW_HW_PINMUX_ILLEGAL'])
+
+        # P0-2: STM32 HAL bare peripheral AF ('I2C1', 'USART1') matches 'I2C1_SCL'/'USART1_TX' in af_map
+        f4_spec = lookup_chip('STM32F446RE')
+        b_f4 = board([McuIR(
+            ref='U1', value='STM32F446RE', silicon_spec=f4_spec,
+            pin_contexts={
+                'PB6': ctx(pin_name='PB6', net='SCL', ext_pullup_ohm=4700.0, ext_pullup_rail_v=3.3),
+                'PA9': ctx(pin_name='PA9', net='TX'),
+            },
+        )])
+        f_f4 = fw({
+            'PB6': intent(pin_name='PB6', mode='AF_OD', af='I2C1'),
+            'PA9': intent(pin_name='PA9', mode='AF_PP', af='USART1'),
+        })
+        self.assertEqual(rules(run(b_f4, f_f4)), [])
+
+        # P0-3: Zero-MCU schematic with hse_enabled=True must report INCONCLUSIVE, never vacuous PASS
+        b_nomcu = board([])
+        f_hse = fw({}, clock=ClockConfig(hse_enabled=True))
+        res_nomcu = run(b_nomcu, f_hse)
+        self.assertEqual(res_nomcu.status, 'INCONCLUSIVE')
+        self.assertTrue(res_nomcu.inconclusive)
+
+        # P1: PowerSwitchIR with en_net=None must not match unconnected pins
+        b_sw = board(
+            [mcu([ctx(pin_name='PA1', net=None, connected_ic_pins=['U2.IN'])])],
+            switches=[PowerSwitchIR(regulator_ref='U3', en_net=None, out_rail='3V3_SW', load_ics=['U2'])],
+        )
+        f_sw = fw(
+            {'PA1': intent(pin_name='PA1', mode='OUTPUT_PP', sleep_mode='OUTPUT_PP')},
+            features=FeatureFlags(low_power_modes=('stop',)),
+        )
+        self.assertEqual(rules(run(b_sw, f_sw)), [])
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -452,6 +452,17 @@ class RunCoverifyEndToEndTests(unittest.TestCase):
         self.assertIsNotNone(res)
         self.assertIn('en=0 drv=1 hi=1', res[1]['Sleep'])
 
+        always_on_low = _Contract(
+            kind='backpower', rule='FW_HW_BACKPOWER_SLEEP', severity='SMOKE',
+            component_id='U1', pin_name='PA1', net_name='SIG',
+            hw_evidence='U1.PA1', fw_evidence='sleep=OUTPUT_PP', silicon_evidence='3.3V',
+            formula='I_clamp > 5 mA', message='test', fix='test', states=('Sleep',),
+            v_domain=3.3, v_rail=3.3, v_pin=3.3, v_sub=0.0, r_lim=100.0,
+            en_off_in_sleep=True, always_on_pullup=True, sleep_safe_tristate=False,
+            sleep_low=True, driven_pp=True, v_sub_on=3.3,
+        )
+        self.assertIsNotNone(_z3_check(z3, always_on_low))
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -152,6 +152,41 @@ class TreeSitterAstTests(TmpMixin, unittest.TestCase):
         self.assertNotIn('GPIO35', ir.pins)
         self.assertNotIn('GPIO21', ir.pins)
 
+    def test_hal_struct_reuse_no_alternate_leak_and_rust_mut_prefix(self) -> None:
+        (self.tmp / 'Src').mkdir()
+        self.write(
+            'Src/gpio.c',
+            '#include "stm32f4xx_hal.h"\n'
+            'void init(void) {\n'
+            '  GPIO_InitTypeDef s = {0};\n'
+            '  s.Pin = GPIO_PIN_6;\n'
+            '  s.Mode = GPIO_MODE_AF_OD;\n'
+            '  s.Alternate = GPIO_AF4_I2C1;\n'
+            '  HAL_GPIO_Init(GPIOB, &s);\n'
+            '  s.Pin = GPIO_PIN_5;\n'
+            '  s.Mode = GPIO_MODE_OUTPUT_PP;\n'
+            '  HAL_GPIO_Init(GPIOA, &s);\n'
+            '}\n',
+        )
+        ir_c = parse_firmware_ast(self.tmp / 'Src')
+        self.assertIsNotNone(ir_c)
+        self.assertEqual(ir_c.pins['PB6'].af_peripheral, 'I2C1')
+        self.assertIsNone(ir_c.pins['PA5'].af_peripheral)
+
+        (self.tmp / 'rs').mkdir()
+        self.write(
+            'rs/main.rs',
+            'fn main() {\n'
+            '  let mut miso = p.PB4;\n'
+            '  let tx = p.PA9;\n'
+            '  let spi = Spi::new(p.SPI1, p.PA5, tx, miso, NoDma, NoDma, Config::default());\n'
+            '}\n',
+        )
+        ir_rs = parse_firmware_ast(self.tmp / 'rs')
+        self.assertIsNotNone(ir_rs)
+        self.assertIn('PB4', ir_rs.pins)
+        self.assertIn('PA9', ir_rs.pins)
+
 
 if __name__ == '__main__':
     unittest.main()
