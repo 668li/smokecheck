@@ -1,0 +1,402 @@
+[
+  {
+    "name": "aronreid__ups-to-esp32",
+    "url": "https://github.com/aronreid/ups-to-esp32.git",
+    "commit": "7198a37",
+    "license": "unknown",
+    "fw_kind": "espidf",
+    "sch_count": 1
+  },
+  {
+    "name": "cajunpanda__bluetooth-nes-advantage",
+    "url": "https://github.com/cajunpanda/bluetooth-nes-advantage.git",
+    "commit": "5150f6d",
+    "license": "unknown",
+    "fw_kind": "espidf",
+    "sch_count": 1
+  },
+  {
+    "name": "cajunpanda__gameboy-hifi-audio",
+    "url": "https://github.com/cajunpanda/gameboy-hifi-audio.git",
+    "commit": "f209404",
+    "license": "unknown",
+    "fw_kind": "espidf",
+    "sch_count": 2
+  },
+  {
+    "name": "d0ng3o__esp32_turd_scooter_controller",
+    "url": "https://github.com/d0ng3o/esp32_turd_scooter_controller.git",
+    "commit": "bb58176",
+    "license": "unknown",
+    "fw_kind": "espidf",
+    "sch_count": 1
+  },
+  {
+    "name": "DADDesign-Projects__Asynchronous-SPDIF-Mixer",
+    "url": "https://github.com/DADDesign-Projects/Asynchronous-SPDIF-Mixer.git",
+    "commit": "0a4008a",
+    "license": "unknown",
+    "fw_kind": "ioc",
+    "sch_count": 5
+  },
+  {
+    "name": "dazchi__bx-tacho",
+    "url": "https://github.com/dazchi/bx-tacho.git",
+    "commit": "5729ab0",
+    "license": "unknown",
+    "fw_kind": "espidf",
+    "sch_count": 1
+  },
+  {
+    "name": "ForestHubAI__boardsmith",
+    "url": "https://github.com/ForestHubAI/boardsmith.git",
+    "commit": "ef480bc",
+    "license": "unknown",
+    "fw_kind": "c-hal",
+    "sch_count": 12
+  },
+  {
+    "name": "GuitarML__GuitarPedalSTM32",
+    "url": "https://github.com/GuitarML/GuitarPedalSTM32.git",
+    "commit": "72dfd26",
+    "license": "unknown",
+    "fw_kind": "ioc",
+    "sch_count": 7
+  },
+  {
+    "name": "Jana-Marie__analog-toolkit",
+    "url": "https://github.com/Jana-Marie/analog-toolkit.git",
+    "commit": "c97bcc3",
+    "license": "unknown",
+    "fw_kind": "ioc",
+    "sch_count": 2
+  },
+  {
+    "name": "Jana-Marie__EF-S-Adapter",
+    "url": "https://github.com/Jana-Marie/EF-S-Adapter.git",
+    "commit": "fea1dd9",
+    "license": "unknown",
+    "fw_kind": "c-hal",
+    "sch_count": 1
+  },
+  {
+    "name": "koggertech__Kogger_UART_WiFi_Bridge",
+    "url": "https://github.com/koggertech/Kogger_UART_WiFi_Bridge.git",
+    "commit": "16f548d",
+    "license": "unknown",
+    "fw_kind": "espidf",
+    "sch_count": 1
+  },
+  {
+    "name": "marcelpetrick__sensorly-unhinged",
+    "url": "https://github.com/marcelpetrick/sensorly-unhinged.git",
+    "commit": "c1735d4",
+    "license": "unknown",
+    "fw_kind": "espidf",
+    "sch_count": 1
+  },
+  {
+    "name": "MuffinByteLabs__esp32s3-plant-monitor",
+    "url": "https://github.com/MuffinByteLabs/esp32s3-plant-monitor.git",
+    "commit": "04b98e4",
+    "license": "unknown",
+    "fw_kind": "arduino",
+    "sch_count": 8
+  },
+  {
+    "name": "nikolaus018__dji-fcc-esp32",
+    "url": "https://github.com/nikolaus018/dji-fcc-esp32.git",
+    "commit": "bc505be",
+    "license": "unknown",
+    "fw_kind": "espidf",
+    "sch_count": 1
+  },
+  {
+    "name": "nikolaus018__garageDoor-pro",
+    "url": "https://github.com/nikolaus018/garageDoor-pro.git",
+    "commit": "83a4203",
+    "license": "unknown",
+    "fw_kind": "espidf",
+    "sch_count": 1
+  },
+  {
+    "name": "Pippadi__combadge",
+    "url": "https://github.com/Pippadi/combadge.git",
+    "commit": "1bcbc10",
+    "license": "unknown",
+    "fw_kind": "arduino",
+    "sch_count": 5
+  },
+  {
+    "name": "RetroLoft__thehulk",
+    "url": "https://github.com/RetroLoft/thehulk.git",
+    "commit": "32cc015",
+    "license": "unknown",
+    "fw_kind": "espidf",
+    "sch_count": 3
+  },
+  {
+    "name": "TheRealBluesun__keeb4x4",
+    "url": "https://github.com/TheRealBluesun/keeb4x4.git",
+    "commit": "948d0f9",
+    "license": "unknown",
+    "fw_kind": "rust",
+    "sch_count": 1
+  },
+  {
+    "name": "arlenko__gem-solder",
+    "url": "https://github.com/arlenko/gem-solder.git",
+    "commit": "decc529",
+    "license": "unknown",
+    "fw_kind": "ioc",
+    "sch_count": 1
+  },
+  {
+    "name": "brenocq__bldc-motor",
+    "url": "https://github.com/brenocq/bldc-motor.git",
+    "commit": "b74fb1d",
+    "license": "unknown",
+    "fw_kind": "c-hal",
+    "sch_count": 3
+  },
+  {
+    "name": "devbisme__skidl",
+    "url": "https://github.com/devbisme/skidl.git",
+    "commit": "efff5d7",
+    "license": "unknown",
+    "fw_kind": "ioc",
+    "sch_count": 5
+  },
+  {
+    "name": "emertcakir__OpenAirScope",
+    "url": "https://github.com/emertcakir/OpenAirScope.git",
+    "commit": "239d0f5",
+    "license": "unknown",
+    "fw_kind": "ioc",
+    "sch_count": 9
+  },
+  {
+    "name": "ikajdan__reflow-hot-plate",
+    "url": "https://github.com/ikajdan/reflow-hot-plate.git",
+    "commit": "d010bf5",
+    "license": "unknown",
+    "fw_kind": "ioc",
+    "sch_count": 9
+  },
+  {
+    "name": "olin-electric-motorsports__oem-monorepo",
+    "url": "https://github.com/olin-electric-motorsports/oem-monorepo.git",
+    "commit": "0051b85",
+    "license": "unknown",
+    "fw_kind": "c-hal",
+    "sch_count": 40
+  },
+  {
+    "name": "RemiFM__USB-LiDAR-VL53L9",
+    "url": "https://github.com/RemiFM/USB-LiDAR-VL53L9.git",
+    "commit": "ba859fc",
+    "license": "unknown",
+    "fw_kind": "c-hal",
+    "sch_count": 5
+  },
+  {
+    "name": "rmingon__EchoGuard-8",
+    "url": "https://github.com/rmingon/EchoGuard-8.git",
+    "commit": "82dd9d5",
+    "license": "unknown",
+    "fw_kind": "c-hal",
+    "sch_count": 1
+  },
+  {
+    "name": "ziteh__moco",
+    "url": "https://github.com/ziteh/moco.git",
+    "commit": "e0caae5",
+    "license": "unknown",
+    "fw_kind": "ioc",
+    "sch_count": 28
+  },
+  {
+    "name": "trope-oshw__anthracite",
+    "url": "https://github.com/trope-oshw/anthracite",
+    "commit": "31e06bb",
+    "license": "CERN-OHL-S-2.0",
+    "fw_kind": "ioc",
+    "sch_count": 4
+  },
+  {
+    "name": "gkochievi__boulder-hardware-skills",
+    "url": "https://github.com/gkochievi/boulder-hardware-skills",
+    "commit": "f668966",
+    "license": "MIT",
+    "fw_kind": "dts",
+    "sch_count": 10
+  },
+  {
+    "name": "denysderihlazov__stm32-nrf24-wireless-node",
+    "url": "https://github.com/denysderihlazov/stm32-nrf24-wireless-node",
+    "commit": "b3676ea",
+    "license": "MIT",
+    "fw_kind": "ioc",
+    "sch_count": 1
+  },
+  {
+    "name": "shreyadascoder2004__stm32-can-modbus-gateway",
+    "url": "https://github.com/shreyadascoder2004/stm32-can-modbus-gateway",
+    "commit": "2132c2e",
+    "license": "MIT",
+    "fw_kind": "ioc",
+    "sch_count": 1
+  },
+  {
+    "name": "Cenciarini__HighSpeed-LineFollower-STM32",
+    "url": "https://github.com/Cenciarini/HighSpeed-LineFollower-STM32",
+    "commit": "fab1d80",
+    "license": "MIT",
+    "fw_kind": "ioc",
+    "sch_count": 1
+  },
+  {
+    "name": "uxabix__UVExpose",
+    "url": "https://github.com/uxabix/UVExpose",
+    "commit": "370fd2d",
+    "license": "MIT",
+    "fw_kind": "ioc",
+    "sch_count": 1
+  },
+  {
+    "name": "tranhuynam131205-oss__DADL-STM32-BLDC-FOC",
+    "url": "https://github.com/tranhuynam131205-oss/DADL-STM32-BLDC-FOC",
+    "commit": "6b96ba7",
+    "license": "MIT",
+    "fw_kind": "ioc",
+    "sch_count": 1
+  },
+  {
+    "name": "leeseunghun057__masterpiece-h70",
+    "url": "https://github.com/leeseunghun057/masterpiece-h70",
+    "commit": "16706b1",
+    "license": "MIT",
+    "fw_kind": "ioc",
+    "sch_count": 3
+  },
+  {
+    "name": "minindupasan__ORBIT",
+    "url": "https://github.com/minindupasan/ORBIT",
+    "commit": "3b36916",
+    "license": "Apache-2.0",
+    "fw_kind": "arduino",
+    "sch_count": 1
+  },
+  {
+    "name": "fatimazahraeidrissijaouzi-eng__STM32_Data_Acquisition",
+    "url": "https://github.com/fatimazahraeidrissijaouzi-eng/STM32_Data_Acquisition",
+    "commit": "a67aab2",
+    "license": "MIT",
+    "fw_kind": "ioc",
+    "sch_count": 1
+  },
+  {
+    "name": "atoomnetmarc__IoT12",
+    "url": "https://github.com/atoomnetmarc/IoT12",
+    "commit": "b0c42ac",
+    "license": "Apache-2.0",
+    "fw_kind": "c-hal",
+    "sch_count": 7
+  },
+  {
+    "name": "chl33__Plant133",
+    "url": "https://github.com/chl33/Plant133",
+    "commit": "3f579ea",
+    "license": "MIT",
+    "fw_kind": "c-hal",
+    "sch_count": 2
+  },
+  {
+    "name": "azais-corentin__espion",
+    "url": "https://github.com/azais-corentin/espion",
+    "commit": "78b5cf7",
+    "license": "Apache-2.0",
+    "fw_kind": "rust",
+    "sch_count": 11
+  },
+  {
+    "name": "KamiOrz__esp32-s3-phone-mcp",
+    "url": "https://github.com/KamiOrz/esp32-s3-phone-mcp",
+    "commit": "1cf3e9a",
+    "license": "MIT",
+    "fw_kind": "espidf",
+    "sch_count": 1
+  },
+  {
+    "name": "naguirre__mds-builder",
+    "url": "https://github.com/naguirre/mds-builder",
+    "commit": "8e7722b",
+    "license": "MIT",
+    "fw_kind": "dts",
+    "sch_count": 2
+  },
+  {
+    "name": "akoerner-dev__ClearBell",
+    "url": "https://github.com/akoerner-dev/ClearBell",
+    "commit": "4c0e736",
+    "license": "MIT",
+    "fw_kind": "espidf",
+    "sch_count": 4
+  },
+  {
+    "name": "trailcurrentoss__TrailCurrentTapper",
+    "url": "https://github.com/trailcurrentoss/TrailCurrentTapper",
+    "commit": "6d71208",
+    "license": "MIT",
+    "fw_kind": "espidf",
+    "sch_count": 1
+  },
+  {
+    "name": "FForzano__xgsail-e1",
+    "url": "https://github.com/FForzano/xgsail-e1",
+    "commit": "5b95852",
+    "license": "Apache-2.0",
+    "fw_kind": "arduino",
+    "sch_count": 1
+  },
+  {
+    "name": "Sagaz0501__esp32-drone",
+    "url": "https://github.com/Sagaz0501/esp32-drone",
+    "commit": "e51d74a",
+    "license": "MIT",
+    "fw_kind": "espidf",
+    "sch_count": 1
+  },
+  {
+    "name": "aarushhi07-X__esp32c3-sensor-board",
+    "url": "https://github.com/aarushhi07-X/esp32c3-sensor-board",
+    "commit": "e27044f",
+    "license": "MIT",
+    "fw_kind": "arduino",
+    "sch_count": 1
+  },
+  {
+    "name": "prox1602__esp32-c3-mini-quadcopter",
+    "url": "https://github.com/prox1602/esp32-c3-mini-quadcopter",
+    "commit": "4185950",
+    "license": "MIT",
+    "fw_kind": "c-hal",
+    "sch_count": 1
+  },
+  {
+    "name": "Antonowitch__ESP32-Lathe-DRO",
+    "url": "https://github.com/Antonowitch/ESP32-Lathe-DRO",
+    "commit": "e0ba273",
+    "license": "MIT",
+    "fw_kind": "arduino",
+    "sch_count": 1
+  },
+  {
+    "name": "HearnChristian__atmos-sense",
+    "url": "https://github.com/HearnChristian/atmos-sense",
+    "commit": "91a3554",
+    "license": "MIT",
+    "fw_kind": "arduino",
+    "sch_count": 1
+  }
+]

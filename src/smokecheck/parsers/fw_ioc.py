@@ -96,6 +96,9 @@ def _pin_intent(settings: Dict[str, Tuple[str, int]], raw_pin: str, name: str,
         intent.af_peripheral = signal
     else:
         up = signal.upper()
+        if up.startswith('GPXTI'):
+            intent.mode = 'INPUT'
+            return intent
         sai_slave_in = False
         if up.startswith('SAI') and 'SLAVE' in pin_mode.upper():
             if '_SCK_' in up or '_FS_' in up:
@@ -112,7 +115,7 @@ def _pin_intent(settings: Dict[str, Tuple[str, int]], raw_pin: str, name: str,
             intent.mode = 'AF_OD'
         elif up.startswith(('DEBUG_', 'SYS_JT', 'SYS_SW', 'TRACE')):
             intent.mode = 'UNKNOWN'
-        elif sai_slave_in or re.search(r'(?:_RX|_MISO|_CTS|_SD_B|_DIN|_DATA_IN|_IN\d*)$', up):
+        elif sai_slave_in or re.search(r'(?:_RX|_MISO|_CTS|_SD_B|_DIN|_DATA_IN|_ULPI_CK|_IN\d*)$', up):
             intent.mode = 'INPUT'
         else:
             intent.mode = 'AF_PP'

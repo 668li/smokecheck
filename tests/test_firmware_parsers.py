@@ -79,6 +79,21 @@ class IocTests(TmpCase):
         with self.assertRaises(InputError):
             parse_ioc(self.tmp / 'nope.ioc')
 
+    def test_exti_gpxti_and_ulpi_ck_are_inputs(self):
+        path = self.write(
+            'exti_ulpi.ioc',
+            'Mcu.UserName=STM32H723ZGTx\n'
+            'PB8.Signal=GPXTI8\n'
+            'PB8.GPIO_PuPd=GPIO_PULLUP\n'
+            'PA5.Signal=USB_OTG_HS_ULPI_CK\n',
+        )
+        ir = parse_ioc(path)
+        self.assertEqual(ir.pins['PB8'].mode, 'INPUT')
+        self.assertEqual(ir.pins['PB8'].pull, 'UP')
+        self.assertIsNone(ir.pins['PB8'].af_peripheral)
+        self.assertEqual(ir.pins['PA5'].mode, 'INPUT')
+        self.assertEqual(ir.pins['PA5'].af_peripheral, 'USB_OTG_HS_ULPI_CK')
+
 
 class DtsAndEspIdfTests(TmpCase):
     def test_dts_i2c_hse_pinctrl(self):

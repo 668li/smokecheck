@@ -33,6 +33,12 @@ def find_root_schematics(repo_dir: Path) -> list[Path]:
         p for p in repo_dir.rglob('*.kicad_sch')
         if p.is_file() and p.read_text(encoding='utf-8', errors='ignore').lstrip('\ufeff \t\r\n').startswith('(kicad_sch')
     )
+    non_arch = [
+        p for p in schs
+        if not any(part.lower() in ('archiv', 'archive', 'archived') for part in p.relative_to(repo_dir).parts)
+    ]
+    if non_arch:
+        schs = non_arch
     referenced: set[Path] = set()
     for p in schs:
         txt = p.read_text(encoding='utf-8', errors='ignore')
@@ -42,29 +48,39 @@ def find_root_schematics(repo_dir: Path) -> list[Path]:
     roots = [p for p in schs if p.resolve() not in referenced]
     if not roots:
         roots = schs
-    # Prefer hierarchical root schematics (containing `(sheet` or `Sheetfile`) ahead of orphan pages.
+    iocs = [p for p in repo_dir.rglob('*.ioc') if p.is_file() and '.git' not in p.parts]
+    ioc_stems = {p.stem.lower() for p in iocs} | {p.parent.name.lower() for p in iocs}
+    # Prefer hierarchical root schematics and schematics with a matching firmware stem/subproject.
     has_sheet = {
         p: bool(re.search(r'\(sheet\s', p.read_text(encoding='utf-8', errors='ignore')))
         for p in roots
     }
-    roots.sort(key=lambda p: (0 if has_sheet[p] else 1, len(p.parts), len(p.name)))
+    roots.sort(key=lambda p: (
+        0 if (p.stem.lower() in ioc_stems or p.parent.name.lower() in ioc_stems) else 1,
+        0 if has_sheet[p] else 1,
+        len(p.parts),
+        len(p.name),
+    ))
     return roots
 
 
 def _pick_fw_target(repo_dir: Path, sch: Path) -> Path:
     """Pick the most specific firmware path for ``sch`` (avoids mixing monorepo subprojects)."""
-    iocs = sorted(p for p in repo_dir.rglob('*.ioc') if p.is_file() and '.git' not in p.parts)
-    if len(iocs) > 1:
-        # Check if any single .ioc lives in the same subtree or shares schematic stem
+    iocs = sorted(
+        p for p in repo_dir.rglob('*.ioc')
+        if p.is_file() and '.git' not in p.parts
+        and not any(part.lower() in ('archiv', 'archive', 'archived') for part in p.relative_to(repo_dir).parts)
+    )
+    if len(iocs) >= 1:
         same_dir = [p for p in iocs if sch.parent in p.parents or p.parent == sch.parent]
         if len(same_dir) == 1:
             return same_dir[0]
         stem_match = [p for p in iocs if p.stem.lower() in sch.stem.lower() or sch.stem.lower() in p.stem.lower()]
         if stem_match:
             return stem_match[0]
-        # Monorepo with distinct sub-project .ioc files: pick firmware.ioc or first non-duplicate
-        fw_named = [p for p in iocs if p.name.lower() == 'firmware.ioc']
-        return fw_named[0] if fw_named else iocs[0]
+        if len(iocs) > 1:
+            fw_named = [p for p in iocs if p.name.lower() == 'firmware.ioc']
+            return fw_named[0] if fw_named else iocs[0]
     return repo_dir
 
 

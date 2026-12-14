@@ -7,6 +7,7 @@ from typing import Any, List, Optional, Sequence
 
 from ..ir.firmware_ir import ClockConfig, FeatureFlags, FirmwareIR
 from ..physics import InputError
+from .fw_ast import parse_firmware_ast
 from .fw_dts import parse_dts
 from .fw_espidf import parse_espidf
 from .fw_ioc import parse_ioc
@@ -67,7 +68,10 @@ def _merge_firmware_irs(irs: List[FirmwareIR]) -> FirmwareIR:
                     cur.af_peripheral = intent.af_peripheral
                 if cur.bus_name is None and intent.bus_name is not None:
                     cur.bus_name = intent.bus_name
-        buses.extend(ir.buses)
+        for bus in ir.buses:
+            bkey = (bus.bus_type, tuple(sorted(bus.pins.items())))
+            if not any((b.bus_type, tuple(sorted(b.pins.items()))) == bkey for b in buses):
+                buses.append(bus)
         if clock.hse_freq_hz is None and ir.clock.hse_freq_hz is not None:
             clock.hse_freq_hz = ir.clock.hse_freq_hz
             clock.source_loc = ir.clock.source_loc
@@ -109,8 +113,18 @@ def load_firmware(path: Any) -> FirmwareIR:
             return parse_ioc(p)
         if suffix in ('.dts', '.overlay', '.dtsi'):
             return parse_dts(p)
-        if p.name.startswith('sdkconfig') or suffix in ('.c', '.h', '.cpp', '.hpp'):
+        if p.name.startswith('sdkconfig'):
             return parse_espidf(p)
+        if suffix in ('.c', '.h', '.cpp', '.hpp', '.ino', '.rs'):
+            irs_file: List[FirmwareIR] = []
+            if suffix in ('.c', '.h', '.cpp', '.hpp'):
+                irs_file.append(parse_espidf(p))
+            ast_ir = parse_firmware_ast(p)
+            if ast_ir is not None:
+                irs_file.append(ast_ir)
+            if irs_file:
+                return _merge_firmware_irs(irs_file)
+            raise InputError(f'{p}: no firmware configuration extracted')
         raise InputError(f'{p}: unsupported firmware file type')
 
     irs: List[FirmwareIR] = []
@@ -122,7 +136,7 @@ def load_firmware(path: Any) -> FirmwareIR:
     sdks = sorted(f for f in p.rglob('sdkconfig*') if f.is_file() and '.git' not in f.parts)
     c_files = sorted(
         f for f in p.rglob('*')
-        if f.is_file() and f.suffix.lower() in ('.c', '.h', '.cpp', '.hpp')
+        if f.is_file() and f.suffix.lower() in ('.c', '.h', '.cpp', '.hpp', '.ino', '.rs')
         and '.git' not in f.parts and 'build' not in f.parts
     )
 
@@ -132,6 +146,10 @@ def load_firmware(path: Any) -> FirmwareIR:
         irs.append(parse_dts(dts))
     if sdks or (not iocs and not dtss and _looks_like_espidf_sources(c_files)):
         irs.append(parse_espidf(p))
+    if not iocs and not dtss and c_files:
+        ast_ir = parse_firmware_ast(p)
+        if ast_ir is not None:
+            irs.append(ast_ir)
 
     if not irs:
         raise InputError(f'{p}: no supported firmware files (.ioc, .dts/.overlay, sdkconfig, C/H) found')

@@ -3,6 +3,9 @@
 Standard library only. Reads a spec.json plus DC and/or AC CSV sweeps,
 computes deterministic metrics and compares them against the spec limits.
 Any malformed input raises InputError (exit code 2 in the CLI).
+
+Note: Also maintained as a standalone zero-dependency package at ``D:/ldo-verify``
+for the 2027 IC Innovation Competition (集创赛 · 曾益慧创).
 '''
 from __future__ import annotations
 

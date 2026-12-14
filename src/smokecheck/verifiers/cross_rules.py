@@ -585,7 +585,10 @@ def _rule_bootstrap_brick(rows: Sequence[_PinRow], board: BoardIR) -> List[Cross
         boot_constraint = _norm(getattr(spec, 'boot_constraint', '')) if spec is not None else ''
         strapping = _norm(getattr(spec, 'strapping', '')) if spec is not None else ''
         pullup = ctx.ext_pullup_ohm is not None
-        pulldown = ctx.ext_pulldown_ohm is not None
+        pulldown = (
+            ctx.ext_pulldown_ohm is not None
+            and float(ctx.ext_pulldown_ohm) < 200_000.0
+        )
         mode = intent.mode if intent is not None else 'UNKNOWN'
 
         rule_message: Optional[str] = None
@@ -696,6 +699,11 @@ def _supports_af_normalized(chip: Any, spec: Any, pin_name: str, af: str) -> Opt
     candidates = [af]
     if af_up.startswith('S_'):
         candidates.append(af[2:])
+    for cand in list(candidates):
+        m_etr = re.fullmatch(r'(TIM\d+)_CH(\d+)_ETR', _norm(cand))
+        if m_etr:
+            candidates.append(f'{m_etr.group(1)}_CH{m_etr.group(2)}')
+            candidates.append(f'{m_etr.group(1)}_ETR')
     if af_up.startswith(('DEBUG_', 'SYS_JT', 'SYS_SW', 'TRACE')):
         # CubeMX names debug pins DEBUG_JTMS-SWDIO / SYS_JTMS-SWDIO while stm32-data
         # only lists peripheral AFs (or uses SYS_JTMS); debug port pins are valid on SWD/JTAG pins.
@@ -709,6 +717,17 @@ def _supports_af_normalized(chip: Any, spec: Any, pin_name: str, af: str) -> Opt
             return True
         if channels:
             return False
+    m_adc = re.fullmatch(r'ADC_IN(\d+)', af_up)
+    if m_adc:
+        suffix = f'_IN{m_adc.group(1)}'
+        channels = tuple(getattr(spec, 'adc_channels', ()) or ())
+        if any(_norm(ch).endswith(suffix) or _norm(ch) == af_up for ch in channels):
+            return True
+    if af_up in ('OTG_FS', 'OTG_HS'):
+        af_keys = getattr(spec, 'af_map', {}) or {}
+        usb_prefix = f'USB_{af_up}_'
+        if any(_norm(k).startswith(usb_prefix) for k in af_keys):
+            return True
 
     supports = getattr(chip, 'supports_af', None)
     if supports is None:
@@ -936,13 +955,16 @@ def _bus_net_names(bus: Any, rows: Sequence[_PinRow]) -> set:
 # ---------------------------------------------------------------- rule 8
 
 def _has_integrated_xtal_module(board: BoardIR, fw: FirmwareIR) -> bool:
-    """True when the board uses an integrated RF module (e.g. ESP32-WROOM/MINI)."""
-    tokens = ('WROOM', 'WROVER', 'MINI', 'PICO', 'DEVKIT', 'XIAO', 'SENSE', 'FEATHER')
+    """True when the board mounts a pre-oscillated module or devboard (e.g. ESP32-WROOM, Blue Pill)."""
+    esp_tokens = ('WROOM', 'WROVER', 'MINI', 'PICO', 'DEVKIT', 'XIAO', 'SENSE', 'FEATHER')
+    devboard_tokens = ('BLUE_PILL', 'BLUEPILL', 'BLACK_PILL', 'BLACKPILL', 'NUCLEO', 'DEVBOARD', 'DISCOVERY')
     for mcu in board.mcus:
         hay = _norm(f'{mcu.value} {mcu.mpn or ""} {mcu.footprint}')
         spec = getattr(mcu, 'silicon_spec', None)
         fam = _norm(getattr(spec, 'family', '')) if spec is not None else ''
-        if ('ESP32' in hay or 'ESP32' in fam) and any(tok in hay for tok in tokens):
+        if ('ESP32' in hay or 'ESP32' in fam) and any(tok in hay for tok in esp_tokens):
+            return True
+        if any(tok in hay for tok in devboard_tokens):
             return True
     return False
 

@@ -12,7 +12,7 @@ dependencies = []
 
 [project.optional-dependencies]
 smt = ["z3-solver>=4.12"]
-ast = ["tree-sitter>=0.23", "tree-sitter-c>=0.23"]
+ast = ["tree-sitter>=0.23", "tree-sitter-c>=0.23", "tree-sitter-cpp>=0.23", "tree-sitter-rust>=0.23"]
 
 [project.scripts]
 smokecheck = "smokecheck.cli:main"

@@ -74,6 +74,12 @@ class _Contract:
     rail_high: bool = False
     pin_over_limit: bool = False
     external_driver: bool = False
+    en_off_in_sleep: bool = True
+    always_on_pullup: bool = False
+    sleep_safe_tristate: bool = False
+    sleep_low: bool = False
+    driven_pp: bool = True
+    v_sub_on: float = 3.3
     detail: str = ''
 
 
@@ -196,6 +202,9 @@ def _build_contracts(board: BoardIR, fw: FirmwareIR,
                     i_clamp = (v_pin - _ESD_CLAMP_V) / r_lim * 1000.0
                     if i_clamp <= _CLAMP_LIMIT_MA:
                         continue
+                    v_sub_on = float(switch.out_voltage_v
+                                     or row.ctx.ext_pullup_rail_v
+                                     or row.ctx.vdd_domain_v or 3.3)
                     contracts.append(_Contract(
                         kind='backpower',
                         rule='FW_HW_BACKPOWER_SLEEP',
@@ -214,13 +223,19 @@ def _build_contracts(board: BoardIR, fw: FirmwareIR,
                         fix='Tri-state the signal (ANALOG/INPUT/LOW) before sleep, move the '
                             'pull-up to the switched rail, or add R_series >= 1 kOhm.',
                         states=('Sleep',),
-                        v_domain=0.0,
-                        v_rail=float(switch.out_voltage_v
-                                     or row.ctx.ext_pullup_rail_v
-                                     or row.ctx.vdd_domain_v or 3.3),
+                        v_domain=float(row.ctx.vdd_domain_v or v_sub_on),
+                        v_rail=v_sub_on,
                         v_pin=v_pin,
                         v_sub=0.0,
                         r_lim=r_lim,
+                        en_off_in_sleep=True,
+                        always_on_pullup=always_on,
+                        sleep_safe_tristate=(sleep_mode in ('ANALOG', 'INPUT')),
+                        sleep_low=(intent is not None and intent.sleep_level == 'LOW'
+                                   and sleep_mode in ('OUTPUT_PP', 'OUTPUT_OD', 'AF_PP', 'AF_OD')),
+                        driven_pp=(sleep_mode in ('OUTPUT_PP', 'AF_PP')
+                                   or (mode in ('OUTPUT_PP', 'AF_PP') and _fw_indicates_sleep(fw))),
+                        v_sub_on=v_sub_on,
                         detail=f'{source}, R_lim={r_lim:.4g} Ohm, I_clamp={i_clamp:.2f} mA',
                     ))
 
@@ -241,7 +256,10 @@ def _build_contracts(board: BoardIR, fw: FirmwareIR,
         strapping = str(getattr(spec, 'strapping', '') or '').strip() if spec is not None else ''
         has_strap = bool(strapping)
         pullup = ctx.ext_pullup_ohm is not None
-        pulldown = ctx.ext_pulldown_ohm is not None
+        pulldown = (
+            ctx.ext_pulldown_ohm is not None
+            and float(ctx.ext_pulldown_ohm) < 200_000.0
+        )
         intent = row.intent
         mode = intent.mode if intent is not None else 'UNKNOWN'
         expected: Optional[str] = None
@@ -381,6 +399,8 @@ def _z3_check(z3: Any, contract: _Contract) -> Optional[Tuple[bool, Dict[str, An
             'v_pin': z3.Real(f'v_pin_{state}'),
             'v_sub': z3.Real(f'v_sub_{state}'),
             'driven': z3.Bool(f'driven_{state}'),
+            'en_high': z3.Bool(f'en_high_{state}'),
+            'pin_high': z3.Bool(f'pin_high_{state}'),
         }
 
     def var(state: str, name: str) -> Any:
@@ -391,7 +411,33 @@ def _z3_check(z3: Any, contract: _Contract) -> Optional[Tuple[bool, Dict[str, An
         solver.add(var(state, 'v_rail') >= 0)
         solver.add(var(state, 'v_pin') >= 0)
         solver.add(var(state, 'v_sub') >= 0)
-        if state in contract.states:
+        if contract.kind == 'backpower':
+            solver.add(var(state, 'v_domain') == contract.v_domain)
+            solver.add(var(state, 'v_rail') == contract.v_rail)
+            solver.add(var(state, 'v_sub') == z3.If(var(state, 'en_high'), contract.v_sub_on, 0.0))
+            if state == 'Active':
+                solver.add(var(state, 'en_high') == True)  # noqa: E712
+            elif state == 'Sleep':
+                solver.add(var(state, 'en_high') == (not contract.en_off_in_sleep))
+                if contract.sleep_safe_tristate:
+                    solver.add(var(state, 'driven') == False)  # noqa: E712
+                elif contract.driven_pp:
+                    solver.add(var(state, 'driven') == True)  # noqa: E712
+                if contract.sleep_low:
+                    solver.add(var(state, 'pin_high') == False)  # noqa: E712
+            else:
+                solver.add(var(state, 'en_high') == False)  # noqa: E712
+                solver.add(var(state, 'driven') == False)  # noqa: E712
+            solver.add(var(state, 'v_pin') == z3.If(
+                z3.And(var(state, 'driven'), var(state, 'pin_high')),
+                contract.v_pin,
+                z3.If(
+                    z3.And(z3.Not(var(state, 'driven')), contract.always_on_pullup),
+                    contract.v_pin,
+                    0.0,
+                ),
+            ))
+        elif state in contract.states:
             solver.add(var(state, 'v_domain') == contract.v_domain)
             solver.add(var(state, 'v_rail') == contract.v_rail)
             solver.add(var(state, 'v_pin') == contract.v_pin)
@@ -453,16 +499,29 @@ def _z3_check(z3: Any, contract: _Contract) -> Optional[Tuple[bool, Dict[str, An
             except Exception:
                 return contract.v_pin
 
+    def bval(state: str, name: str) -> bool:
+        expr = model.eval(var(state, name), model_completion=True)
+        return z3.is_true(expr)
+
     assignment: Dict[str, Any] = {}
     for state in STATES:
         v_pin = value(state, 'v_pin')
         v_rail = value(state, 'v_rail')
         v_dom = value(state, 'v_domain')
         v_sub = value(state, 'v_sub')
-        assignment[state] = (
-            f'V_pin={v_pin:.3g} V, V_rail={v_rail:.3g} V, V_domain={v_dom:.3g} V, '
-            f'V_sub={v_sub:.3g} V'
-        )
+        if contract.kind == 'backpower':
+            en = bval(state, 'en_high')
+            drv = bval(state, 'driven')
+            hi = bval(state, 'pin_high')
+            assignment[state] = (
+                f'en={int(en)} drv={int(drv)} hi={int(hi)} -> '
+                f'V_pin={v_pin:.3g} V, V_sub={v_sub:.3g} V'
+            )
+        else:
+            assignment[state] = (
+                f'V_pin={v_pin:.3g} V, V_rail={v_rail:.3g} V, V_domain={v_dom:.3g} V, '
+                f'V_sub={v_sub:.3g} V'
+            )
     calc = (f'z3={z3.get_version_string()}: model sat; ' +
             ', '.join(f'{state}:{assignment[state]}' for state in contract.states))
     return True, assignment, calc

@@ -766,6 +766,41 @@ class RedTeamRound1RegressionTests(unittest.TestCase):
         self.assertTrue(res_unk.inconclusive)
         self.assertEqual(res_unk.status, 'INCONCLUSIVE')
 
+    def test_m3_cubemx_af_aliases_and_high_z_bleed_resistor_exemption(self):
+        # 1. CubeMX ADC_IN0 -> ADC1_IN0, S_TIM2_CH1_ETR -> TIM2_CH1, OTG_FS -> USB_OTG_FS_*
+        from smokecheck.silicon_db import lookup_chip
+        b_f4 = board([mcu([
+            ctx(pin_name='PA0', net='N_ADC'),
+            ctx(pin_name='PA11', net='USB_DM'),
+        ], spec=lookup_chip('STM32F446RE'))])
+        f_f4 = fw({
+            'PA0': intent(pin_name='PA0', mode='ANALOG', af='ADC_IN0'),
+            'PA11': intent(pin_name='PA11', mode='AF_PP', af='OTG_FS'),
+        })
+        self.assertEqual(rules(run(b_f4, f_f4)), [])
+
+        b_f1 = board([mcu([
+            ctx(pin_name='PA0', net='N_TIM'),
+        ], spec=lookup_chip('STM32F103C8'))])
+        f_f1 = fw({'PA0': intent(pin_name='PA0', mode='AF_PP', af='S_TIM2_CH1_ETR')})
+        self.assertEqual(rules(run(b_f1, f_f1)), [])
+
+        # 2. High-Z 1 MOhm bleed resistor on ESP32-C3 GPIO9 does not defeat internal PUP
+        b_bleed = board([McuIR(
+            ref='U1', value='ESP32-C3', silicon_spec=lookup_chip('ESP32-C3'),
+            pin_contexts={'GPIO9': ctx(pin_name='GPIO9', net='BUZZER', ext_pulldown_ohm=1_000_000.0, ext_pulldown_ref='R10')},
+        )])
+        f_bleed = fw({'GPIO9': intent(pin_name='GPIO9', mode='INPUT')})
+        self.assertEqual(rules(run(b_bleed, f_bleed)), [])
+
+        # 3. Devboard carrier module (e.g. STM32_Blue_Pill_DevBoard) carries onboard HSE
+        b_bp = board([McuIR(
+            ref='A1', value='STM32_Blue_Pill_DevBoard',
+            pin_contexts={'PA1': ctx(pin_name='PA1', net='SIG')},
+        )])
+        f_bp = fw({'PA1': intent(pin_name='PA1', mode='OUTPUT_PP')}, clock=ClockConfig(hse_enabled=True))
+        self.assertEqual(rules(run(b_bp, f_bp)), [])
+
 
 if __name__ == '__main__':
     unittest.main()

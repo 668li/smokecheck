@@ -423,6 +423,35 @@ class RunCoverifyEndToEndTests(unittest.TestCase):
         res_warn, _ = solve_4state_contracts(b_warn, FirmwareIR(source_kind='espidf', source_files=('main.c',)), esp_spec, backend='builtin')
         self.assertEqual([(f.rule, f.severity) for f in res_warn], [('FW_HW_BOOTSTRAP_BRICK', 'WARN')])
 
+    def test_z3_symbolic_state_proves_safe_tristate_unsat_and_witness_sat(self):
+        from smokecheck.verifiers.state_smt import _Contract, _import_z3, _z3_check
+        z3 = _import_z3()
+        self.assertIsNotNone(z3)
+
+        safe_c = _Contract(
+            kind='backpower', rule='FW_HW_BACKPOWER_SLEEP', severity='SMOKE',
+            component_id='U1', pin_name='PA1', net_name='SIG',
+            hw_evidence='U1.PA1', fw_evidence='sleep=ANALOG', silicon_evidence='3.3V',
+            formula='I_clamp > 5 mA', message='test', fix='test', states=('Sleep',),
+            v_domain=3.3, v_rail=3.3, v_pin=3.3, v_sub=0.0, r_lim=100.0,
+            en_off_in_sleep=True, always_on_pullup=False, sleep_safe_tristate=True,
+            driven_pp=False, v_sub_on=3.3,
+        )
+        self.assertIsNone(_z3_check(z3, safe_c))
+
+        bad_c = _Contract(
+            kind='backpower', rule='FW_HW_BACKPOWER_SLEEP', severity='SMOKE',
+            component_id='U1', pin_name='PA1', net_name='SIG',
+            hw_evidence='U1.PA1', fw_evidence='sleep=OUTPUT_PP', silicon_evidence='3.3V',
+            formula='I_clamp > 5 mA', message='test', fix='test', states=('Sleep',),
+            v_domain=3.3, v_rail=3.3, v_pin=3.3, v_sub=0.0, r_lim=100.0,
+            en_off_in_sleep=True, always_on_pullup=False, sleep_safe_tristate=False,
+            driven_pp=True, v_sub_on=3.3,
+        )
+        res = _z3_check(z3, bad_c)
+        self.assertIsNotNone(res)
+        self.assertIn('en=0 drv=1 hi=1', res[1]['Sleep'])
+
 
 if __name__ == '__main__':
     unittest.main()
