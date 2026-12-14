@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "smokecheck"
-version = "0.2.0"
-description = "Zero-dependency anti-smoke hardware-firmware contract verifier and LDO spec verifier"
+version = "1.0.0"
+description = "Zero-dependency anti-smoke hardware-firmware contract verifier, 4-state Z3 guardrail, and LDO spec verifier"
 requires-python = ">=3.10"
 license = {text = "MIT"}
 dependencies = []

@@ -24,7 +24,7 @@ class SubprocessCliTests(support.TmpMixin, unittest.TestCase):
     def test_version(self):
         p = run_cli('--version')
         self.assertEqual(p.returncode, 0)
-        self.assertEqual(p.stdout.strip(), 'smokecheck 0.2.0')
+        self.assertEqual(p.stdout.strip(), 'smokecheck 1.0.0')
 
     def test_audit_bad_board(self):
         p = run_cli('audit', BAD)
@@ -182,7 +182,7 @@ class InProcessCliTests(support.TmpMixin, unittest.TestCase):
     def test_version(self):
         rc, out, _ = call('--version')
         self.assertEqual(rc, 0)
-        self.assertIn('smokecheck 0.2.0', out)
+        self.assertIn('smokecheck 1.0.0', out)
 
     def test_audit_exit_codes(self):
         self.assertEqual(call('audit', BAD)[0], 1)

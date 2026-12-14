@@ -423,6 +423,7 @@ class RunCoverifyEndToEndTests(unittest.TestCase):
         res_warn, _ = solve_4state_contracts(b_warn, FirmwareIR(source_kind='espidf', source_files=('main.c',)), esp_spec, backend='builtin')
         self.assertEqual([(f.rule, f.severity) for f in res_warn], [('FW_HW_BOOTSTRAP_BRICK', 'WARN')])
 
+    @unittest.skipUnless(HAVE_Z3, 'z3-solver not installed')
     def test_z3_symbolic_state_proves_safe_tristate_unsat_and_witness_sat(self):
         from smokecheck.verifiers.state_smt import _Contract, _import_z3, _z3_check
         z3 = _import_z3()

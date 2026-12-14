@@ -15,6 +15,8 @@ from smokecheck.parsers.fw_ast import has_tree_sitter, parse_firmware_ast  # noq
 from smokecheck.parsers.fw_loader import load_firmware  # noqa: E402
 from smokecheck.physics import InputError  # noqa: E402
 
+HAVE_TREE_SITTER = has_tree_sitter()
+
 
 class TreeSitterAstTests(TmpMixin, unittest.TestCase):
     def test_missing_tree_sitter_graceful_fallback(self) -> None:
@@ -25,6 +27,7 @@ class TreeSitterAstTests(TmpMixin, unittest.TestCase):
             with self.assertRaises(InputError):
                 parse_firmware_ast(self.tmp, require_tree_sitter=True)
 
+    @unittest.skipUnless(HAVE_TREE_SITTER, 'tree-sitter not installed')
     def test_stm32_hal_c_extraction(self) -> None:
         (self.tmp / 'Src').mkdir()
         self.write(
@@ -58,6 +61,7 @@ class TreeSitterAstTests(TmpMixin, unittest.TestCase):
         self.assertEqual(ir.pins['PB6'].af_peripheral, 'I2C1')
         self.assertTrue(ir.features.low_power_modes)
 
+    @unittest.skipUnless(HAVE_TREE_SITTER, 'tree-sitter not installed')
     def test_espidf_cpp_casts_and_bitmask(self) -> None:
         (self.tmp / 'main').mkdir()
         self.write(
@@ -80,6 +84,7 @@ class TreeSitterAstTests(TmpMixin, unittest.TestCase):
         self.assertEqual(ir.pins['GPIO21'].mode, 'OUTPUT_PP')
         self.assertNotIn('GPIO9', ir.pins)
 
+    @unittest.skipUnless(HAVE_TREE_SITTER, 'tree-sitter not installed')
     def test_arduino_ino_and_helper_wrapper(self) -> None:
         self.write('config.h', '#define PIN_SDA 38\n#define PIN_SCL 39\n#define PIN_ADC_SOIL 1\n#define PIN_EN 21\n')
         self.write(
@@ -103,6 +108,7 @@ class TreeSitterAstTests(TmpMixin, unittest.TestCase):
         self.assertEqual(i2c.speed_hz, 400000)
         self.assertEqual(i2c.i2c_targets_7bit, (0x76,))
 
+    @unittest.skipUnless(HAVE_TREE_SITTER, 'tree-sitter not installed')
     def test_rust_embassy_extraction(self) -> None:
         (self.tmp / 'src').mkdir()
         self.write(
@@ -127,6 +133,7 @@ class TreeSitterAstTests(TmpMixin, unittest.TestCase):
         self.assertTrue(ir.clock.hse_enabled)
         self.assertEqual(ir.clock.hse_freq_hz, 8_000_000.0)
 
+    @unittest.skipUnless(HAVE_TREE_SITTER, 'tree-sitter not installed')
     def test_subproject_constant_isolation_and_archive_skip(self) -> None:
         for d in (
             'firmware/Main processor/include',
@@ -152,6 +159,7 @@ class TreeSitterAstTests(TmpMixin, unittest.TestCase):
         self.assertNotIn('GPIO35', ir.pins)
         self.assertNotIn('GPIO21', ir.pins)
 
+    @unittest.skipUnless(HAVE_TREE_SITTER, 'tree-sitter not installed')
     def test_hal_struct_reuse_no_alternate_leak_and_rust_mut_prefix(self) -> None:
         (self.tmp / 'Src').mkdir()
         self.write(

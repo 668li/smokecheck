@@ -30,25 +30,40 @@ jobs:
           python -X utf8 - << 'EOF'
           import ast, pathlib, sys
           allowed = sys.stdlib_module_names | {"smokecheck", "__future__"}
-          bad = []
-          for p in sorted(pathlib.Path("src/smokecheck").glob("*.py")):
+          allowed_lazy = {
+              "fw_ast.py": {"tree_sitter", "tree_sitter_c", "tree_sitter_cpp", "tree_sitter_rust"},
+              "state_smt.py": {"z3"},
+          }
+          top_bad = []
+          lazy_bad = []
+          for p in sorted(pathlib.Path("src/smokecheck").rglob("*.py")):
               tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
-              for node in ast.walk(tree):
-                  if isinstance(node, ast.Import):
-                      for alias in node.names:
-                          top = alias.name.split(".")[0]
-                          if top not in allowed:
-                              bad.append((p.name, top))
-                  elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-                      top = node.module.split(".")[0]
+              for node in tree.body:
+                  mods = (
+                      [a.name.split(".")[0] for a in node.names]
+                      if isinstance(node, ast.Import)
+                      else ([node.module.split(".")[0]] if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module else [])
+                  )
+                  for top in mods:
                       if top not in allowed:
-                          bad.append((p.name, top))
-          print("STDLIB_ONLY_OK:", not bad, "VIOLATIONS:", bad)
-          if bad:
+                          top_bad.append((str(p), top))
+              for node in ast.walk(tree):
+                  if node in tree.body:
+                      continue
+                  mods = (
+                      [a.name.split(".")[0] for a in node.names]
+                      if isinstance(node, ast.Import)
+                      else ([node.module.split(".")[0]] if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module else [])
+                  )
+                  for top in mods:
+                      if top not in allowed and top not in allowed_lazy.get(p.name, set()):
+                          lazy_bad.append((str(p), top))
+          print("STDLIB_ONLY_OK:", not top_bad and not lazy_bad, "TOP_BAD:", top_bad, "LAZY_BAD:", lazy_bad)
+          if top_bad or lazy_bad:
               sys.exit(1)
           EOF
 
-      - name: Run unit tests
+      - name: Run unit tests (stdlib core)
         run: python -X utf8 -m unittest discover -s tests -v
 
       - name: CLI smoke checks
@@ -62,15 +77,30 @@ jobs:
           rc_kicad=$?
           smokecheck report examples/power-tree-demo.kicad_sch --params examples/power-tree-demo.params.json --out report.html
           rc_report=$?
+          smokecheck coverify examples/coverify-stm32-bad/root.kicad_sch --fw examples/coverify-stm32-bad/firmware.ioc --pcb examples/coverify-stm32-bad/root.kicad_pcb --html coverify-report.html
+          rc_coverify=$?
           set -e
 
           test "$rc_kicad" -eq 1
           test "$rc_report" -eq 1
+          test "$rc_coverify" -eq 1
 
           python -X utf8 - << 'EOF'
-          import pathlib, re, sys
-          txt = pathlib.Path("report.html").read_text(encoding="utf-8")
-          ext = re.findall(r"""(?:src|href)\s*=\s*["'](https?://|//)""", txt, re.I)
-          assert not ext, f"External links found in report.html: {ext}"
-          assert "node-smoke" in txt and "edge-smoke" in txt
+          import pathlib, re
+          for fname, markers in (("report.html", ("node-smoke", "edge-smoke")), ("coverify-report.html", ("FW_HW_PP_CONTENTION",))):
+              txt = pathlib.Path(fname).read_text(encoding="utf-8")
+              ext = re.findall(r"""(?:src|href)\s*=\s*["'](https?://|//)""", txt, re.I)
+              assert not ext, f"External links found in {fname}: {ext}"
+              for mk in markers:
+                  assert mk in txt, f"Missing {mk} in {fname}"
           EOF
+
+      - name: Install optional [smt,ast] extras and re-run full tests
+        run: |
+          python -m pip install -e ".[smt,ast]"
+          python -X utf8 -m unittest discover -s tests -q
+          set +e
+          smokecheck coverify examples/coverify-stm32-bad/root.kicad_sch --fw examples/coverify-stm32-bad/firmware.ioc --pcb examples/coverify-stm32-bad/root.kicad_pcb --smt --smt-backend z3
+          rc_z3=$?
+          set -e
+          test "$rc_z3" -eq 1
