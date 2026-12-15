@@ -4,10 +4,14 @@
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)
 ![Core Dependencies](https://img.shields.io/badge/core%20dependencies-0%20stdlib%20only-brightgreen.svg)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)
+[![Demo Video](https://img.shields.io/badge/Demo%20Video-YouTube-red)](https://youtu.be/sFBt0O_xRmk)
+[![Devpost](https://img.shields.io/badge/Devpost-GenHacks%202026-003E54)](https://devpost.com/software/smokecheck)
 
 **Deterministic physics & cross-layer hardware–firmware guardrail for KiCad boards and AI coding agents.**
 
 **Catch the magic smoke before you order the PCB.**
+
+> Watch the 86-second demo: https://youtu.be/sFBt0O_xRmk · Devpost submission (GenHacks 2026): https://devpost.com/software/smokecheck
 
 KiCad ERC verifies pin-type compatibility and net connectivity. Coding agents can write firmware or generate schematics in seconds, **but neither computes circuit physics or catches cross-layer contradictions between the PCB netlist, MCU silicon datasheet limits, and firmware pin initialization**.
 
