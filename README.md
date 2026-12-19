@@ -158,26 +158,30 @@ Both `smokecheck coverify --json` and `smokecheck audit --json` emit machine-rea
 
 Full benchmark methodology and manifest are in [docs/SMOKEBENCH-REPORT.md](docs/SMOKEBENCH-REPORT.md) and [docs/smokebench-manifest.json](docs/smokebench-manifest.json).
 
+This section reports two distinct layers of measurement: 50 real open-source repositories parsed and triaged (Section 1), and a separate in-memory IR fault-injection regression benchmark (Section 2). The Precision / Recall / F1 / FPR figures in Section 2 are not end-to-end results on real board files.
+
 ### 1. Real-World 50-Repository Dual-Stack Corpus (`crashes = 0`)
 
 Evaluated across **50 real open-source KiCad + firmware GitHub repositories** (`11` hierarchical multi-sheet boards, `43` `.kicad_pcb` DNP-enriched boards, `25` ESP32-family + `15` STM32-family matched silicon targets, `26` repos parsed via Tree-sitter AST + `18` via Tier-1 configs):
 
 - **Verdict distribution**: `28 PASS`, `7 FAIL`, `9 INCONCLUSIVE` (no matched pins or 0-MCU drawings, never vacuous `PASS`), `6 UNSUPPORTED_INPUT`.
-- **Single-board False-Positive Rate**: **`0 / 33 = 0.0%`** (overall conclusive FPR including 2 multi-board/multi-revision monorepo cross-pairings: `2 / 35 = 5.71%`; Tier-2 AST FPR: `1 / 22 = 4.55%`).
+- **Single-board False-Positive Rate**: **`0 / 33 = 0.0%`** across the 33 single-board conclusive repos of this real-repo corpus only (it does not cover the in-memory injection benchmark in Section 2; overall conclusive FPR including 2 multi-board/multi-revision monorepo cross-pairings: `2 / 35 = 5.71%`; Tier-2 AST FPR: `1 / 22 = 4.55%`).
 - **Real cross-layer bugs caught in the wild**:
   - `emertcakir/OpenAirScope`: **`PA0` (`UART4_TX`) wired to MAX3485 `RO` output** and **`PB9` (`FDCAN1_TX`) wired to SN65HVD230 `R` output** (two swapped TX/RX push-pull driver contentions!) plus 3 I2C buses missing board pull-ups.
   - Real I2C missing pull-up / open-drain findings confirmed in `aarushhi07-X/esp32c3-sensor-board`, `ForestHubAI/boardsmith`, `Jana-Marie/analog-toolkit`, and `nikolaus018/garageDoor-pro`.
 
-### 2. 4-Way Ablation on 150 Injected Cross-Layer Faults + 50 Clean Controls
+### 2. In-Memory IR Fault-Injection Regression Benchmark (150 Injected Faults + 50 Constructed Clean Controls)
 
-Constructed from 35 usable real open-source base boards (`200` total cases across all 9 rules):
+`200` total cases across all 9 rules, constructed from `35` usable real open-source base boards. The test harness clones each parsed board / firmware IR in memory and injects synthetic faults; it never writes out or re-parses real `.kicad_sch` files or firmware sources. Clean controls are built from the same batch of board IRs by stripping the tool's own pre-existing findings, so the `0.0%` FPR below is a regression-consistency metric, not an independent estimate of the real-world false-positive rate.
 
 | Configuration | Precision | Recall | F1 | FPR | Median (ms) | Notes |
 |---|---:|---:|---:|---:|---:|---|
 | `hw_only` | 100.0% | 16.7% | 28.6% | 0.0% | 0.32 | Schematic only (`FirmwareIR` empty) |
 | `tier1_no_dnp_no_ast` | 100.0% | 40.7% | 57.8% | 0.0% | 0.33 | Drops `.kicad_pcb` DNP stripping & Tree-sitter AST |
 | `no_smt` | 100.0% | 97.3% | 98.7% | 0.0% | 0.36 | Full 9-rule engine without Z3 |
-| **`full_v1`** | **100.0%** | **97.3%** | **98.7%** | **0.0%** | **0.52** | **Full v1.0 + Z3 (`200/200` runs, `48` formal counterexamples proved)** |
+| **`full_v1`** | **100.0%** | **97.3%** | **98.7%** | **0.0%** | **0.52** | **Full v1.0 + Z3 (`200/200` runs; `48` counterexamples re-derived for consistency)** |
+
+`no_smt` and `full_v1` report identical TP / FP / FN / TN: Z3 adds no detections on this benchmark, and the 48 formal counterexamples re-derive violations already flagged by the Python rule engine rather than add new findings.
 
 ### 3. Automated Test Suite Verification
 
@@ -199,7 +203,7 @@ Constructed from 35 usable real open-source base boards (`200` total cases acros
 
 - **Zero-match boards return `INCONCLUSIVE`, not silent `PASS`**: When schematic pins and firmware pin configs share 0 matched pairs (or no MCU is recognized), SmokeCheck explicitly emits `INCONCLUSIVE` (exit `1` with `--strict`) rather than claiming safety.
 - **LDO thermal/dropout audits still need operating current**: Schematic drawings alone do not specify load current (`Iout`) or thermal resistance (`theta_JA`); missing LDO parameters trigger `EXTRACTION_INCOMPLETE` until supplied via `--params`.
-- **Standalone LDO tool**: For lightweight LDO-only CSV verification without KiCad/coverify features, see the zero-dependency sibling package `D:\ldo-verify` (backward compatibility in `smokecheck ldo` remains intact).
+- **Standalone LDO tool**: For lightweight LDO-only CSV verification without KiCad/coverify features, see the standalone zero-dependency sibling package `ldo-verify` (backward compatibility in `smokecheck ldo` remains intact).
 - **Monorepo multi-board pairings**: Repositories containing multiple unrelated boards and firmwares in the same tree can mix targets unless explicitly scoped with `--fw <subproject>`.
 
 ## Documentation

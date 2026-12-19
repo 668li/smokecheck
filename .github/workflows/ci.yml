@@ -26,6 +26,7 @@ jobs:
         run: python -m pip install -e .
 
       - name: Verify zero third-party runtime dependencies
+        shell: bash
         run: |
           python -X utf8 - << 'EOF'
           import ast, pathlib, sys
@@ -96,6 +97,7 @@ jobs:
           EOF
 
       - name: Install optional [smt,ast] extras and re-run full tests
+        shell: bash
         run: |
           python -m pip install -e ".[smt,ast]"
           python -X utf8 -m unittest discover -s tests -q

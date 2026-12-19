@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import unittest
 
 from tests.support import EXAMPLES, TmpMixin, run_cli
+
+HAVE_Z3 = importlib.util.find_spec('z3') is not None
 
 
 class CoverifyCliTests(TmpMixin, unittest.TestCase):
@@ -28,6 +31,7 @@ class CoverifyCliTests(TmpMixin, unittest.TestCase):
         payload = json.loads(res_missing.stdout)
         self.assertEqual(payload['status'], 'ERROR')
 
+    @unittest.skipUnless(HAVE_Z3, 'z3-solver not installed')
     def test_stm32_bad_example_with_z3_and_html(self) -> None:
         ex = EXAMPLES / 'coverify-stm32-bad'
         html_out = self.tmp / 'stm32-bad.html'
